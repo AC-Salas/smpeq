@@ -7,6 +7,10 @@
 /*                                                                      */
 /* ==================================================================== */
 
+#ifndef _ALL_SOURCE
+#define _ALL_SOURCE
+#endif
+
 #include "gimapi.hpp"
 
 #include <algorithm>
@@ -16,8 +20,18 @@
 #include <cstring>
 #include <set>
 #include <sstream>
+#include <stdio.h>
+#include <sys/select.h>
+#include <sys/time.h>
+#include <sys/types.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
+/*
+ * z/OS xlC does not support the C-only _Packed keyword in C++ mode.
+ * Wrapping <gimhc370.h> with #pragma pack(packed) and an empty _Packed
+ * macro preserves the exact 1-byte struct alignment GIMAPI expects.
+ */
 extern "C" {
 #pragma pack(packed)
 #define _Packed
@@ -25,9 +39,11 @@ extern "C" {
 #undef _Packed
 #pragma pack(reset)
 
+/* release() requires an extern "C" function pointer in xlC. */
 typedef void cfunc();
 }
 
+/* GIMAPI uses standard OS (MVS) linkage rather than C/LE linkage. */
 extern "OS" {
 typedef void APIPGM(char *cmd, void *parms, void **output, char *lang,
                     long *rc, long *cc, ITEM_LIST **msgbuff);
@@ -35,6 +51,7 @@ typedef void APIPGM(char *cmd, void *parms, void **output, char *lang,
 
 namespace {
 
+/* Fixed-width field lengths defined by IBM GIMHC370 control blocks. */
 const int kLenEtype  = 12;
 const int kLenEname  = 8;
 const int kLenZname  = 7;
@@ -42,6 +59,7 @@ const int kLenVernum = 3;
 const int kLenTxtver = 3;
 const int kLenMsg    = 256;
 
+/* GIMAPI commands must be blank-padded to 8 characters. */
 char kCmdFree[]    = "FREE    ";
 char kCmdQuery[]   = "QUERY   ";
 char kCmdVersion[] = "VERSION ";
@@ -57,6 +75,7 @@ void print_gimapi_messages(const char *prefix, long rc, long cc, ITEM_LIST *msgs
     }
 }
 
+/* Parse a ZONEINDEX item formatted as "<zone>,<csi_dsn>,<type>" (with optional parens). */
 bool parse_zone_item(const char *raw, long datalen, ZoneRecord &rec) {
     if (raw == nullptr || datalen <= 0) return false;
 
@@ -69,19 +88,19 @@ bool parse_zone_item(const char *raw, long datalen, ZoneRecord &rec) {
             rec.csi  = to_upper(trim_copy(buf.substr(c1 + 1, c2 - c1 - 1)));
             rec.type = to_upper(trim_copy(buf.substr(c2 + 1)));
 
-            if (!rec.name.empty() && rec.name.front() == '(') {
+            if (!rec.name.empty() && rec.name[0] == '(') {
                 rec.name.erase(0, 1);
             }
-            if (!rec.type.empty() && rec.type.back() == ')') {
-                rec.type.pop_back();
+            if (!rec.type.empty() && rec.type[rec.type.size() - 1] == ')') {
+                rec.type.erase(rec.type.size() - 1);
             }
             return !rec.name.empty() && !rec.type.empty();
         }
     }
 
-    /* Fallback: whitespace/paren-separated tokens */
-    for (char &ch : buf) {
-        if (ch == ',' || ch == '(' || ch == ')') ch = ' ';
+    /* Fallback for whitespace/paren-delimited ZONEINDEX formatting. */
+    for (size_t i = 0; i < buf.size(); ++i) {
+        if (buf[i] == ',' || buf[i] == '(' || buf[i] == ')') buf[i] = ' ';
     }
     std::istringstream iss(buf);
     if (iss >> rec.name >> rec.csi >> rec.type) {
@@ -103,6 +122,7 @@ std::vector<std::string> extract_item_list(ITEM_LIST *head) {
     return vals;
 }
 
+/* Deep-copy a GIMAPI CSI_ENTRY tree into a self-contained CsiEntry value. */
 CsiEntry convert_csi_entry(CSI_ENTRY *curentry, const std::string &etype) {
     CsiEntry entry;
     entry.etype = etype;
@@ -112,6 +132,7 @@ CsiEntry convert_csi_entry(CSI_ENTRY *curentry, const std::string &etype) {
     for (SUBENTRY *cursub = curentry->subentries; cursub != nullptr; cursub = cursub->next) {
         std::string subtype = trim_copy(cursub->type, kLenEtype);
         if (subtype.compare(0, kLenTxtver, "VER") == 0) {
+            /* VER subentries point to a linked list of P_VER blocks rather than ITEM_LIST. */
             for (P_VER curver = static_cast<P_VER>(cursub->subentrydata);
                  curver != nullptr; curver = curver->next) {
                 VerBlock vb;
@@ -121,7 +142,7 @@ CsiEntry convert_csi_entry(CSI_ENTRY *curentry, const std::string &etype) {
                     vb.subentries.push_back(std::make_pair(
                         vtype, extract_item_list(static_cast<ITEM_LIST *>(vs->subentrydata))));
                 }
-                entry.ver_blocks.push_back(std::move(vb));
+                entry.ver_blocks.push_back(vb);
             }
         } else {
             entry.subentries.push_back(std::make_pair(
@@ -131,18 +152,91 @@ CsiEntry convert_csi_entry(CSI_ENTRY *curentry, const std::string &etype) {
     return entry;
 }
 
-void clear_tty_status() {
-    std::fprintf(stderr, "\r                                                                \r");
-    std::fflush(stderr);
+bool compare_type_count(const TypeCount &a, const TypeCount &b) {
+    return a.type < b.type;
 }
+
+/*
+ * RAII terminal spinner that animates on stderr while a blocking GIMAPI
+ * call executes. Uses a forked child polling a pipe via select() so the
+ * animation updates smoothly without sharing LE/GIMAPI address space.
+ */
+class ProgressSpinner {
+public:
+    explicit ProgressSpinner(bool enabled) : pipe_wr_(-1), pid_(-1) {
+        if (!enabled || isatty(fileno(stderr)) == 0) return;
+
+        int fds[2];
+        if (pipe(fds) != 0) return;
+
+        pid_t pid = fork();
+        if (pid < 0) {
+            close(fds[0]);
+            close(fds[1]);
+            return;
+        }
+        if (pid == 0) {
+            close(fds[1]);
+            static const char kFrames[] = "|/-\\";
+            size_t idx = 0;
+            for (;;) {
+                std::fprintf(stderr, "\r%c ", kFrames[idx % 4]);
+                std::fflush(stderr);
+                ++idx;
+
+                fd_set rfds;
+                FD_ZERO(&rfds);
+                FD_SET(fds[0], &rfds);
+                struct timeval tv;
+                tv.tv_sec = 0;
+                tv.tv_usec = 100000; /* 100 ms */
+                int sel = select(fds[0] + 1, &rfds, nullptr, nullptr, &tv);
+                if (sel != 0) {
+                    break;
+                }
+            }
+            close(fds[0]);
+            std::fprintf(stderr, "\r  \r");
+            std::fflush(stderr);
+            _exit(0);
+        }
+
+        close(fds[0]);
+        pipe_wr_ = fds[1];
+        pid_ = pid;
+    }
+
+    ~ProgressSpinner() {
+        stop();
+    }
+
+    void stop() {
+        if (pipe_wr_ >= 0) {
+            close(pipe_wr_);
+            pipe_wr_ = -1;
+        }
+        if (pid_ > 0) {
+            int status = 0;
+            waitpid(pid_, &status, 0);
+            pid_ = -1;
+        }
+    }
+
+private:
+    ProgressSpinner(const ProgressSpinner &);
+    ProgressSpinner &operator=(const ProgressSpinner &);
+
+    int pipe_wr_;
+    pid_t pid_;
+};
 
 } // namespace
 
 /* ---------------- String Utilities ---------------- */
 
 std::string to_upper(std::string s) {
-    for (char &ch : s) {
-        ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+    for (size_t i = 0; i < s.size(); ++i) {
+        s[i] = static_cast<char>(std::toupper(static_cast<unsigned char>(s[i])));
     }
     return s;
 }
@@ -167,34 +261,40 @@ std::string trim_copy(const std::string &s) {
 /* ---------------- CsiEntry Helpers ---------------- */
 
 const std::vector<std::string> *CsiEntry::find_subentry(const std::string &key) const {
-    for (const auto &kv : subentries) {
-        if (kv.first == key) return &kv.second;
+    for (size_t i = 0; i < subentries.size(); ++i) {
+        if (subentries[i].first == key) return &subentries[i].second;
     }
     return nullptr;
 }
 
 std::string CsiEntry::find_fmid() const {
-    for (const auto &vb : ver_blocks) {
-        for (const auto &kv : vb.subentries) {
-            if (kv.first == "FMID" && !kv.second.empty()) {
-                return kv.second.front();
+    /* Prefer FMID inside VER(nnn) blocks (standard for SYSMOD entries). */
+    for (size_t i = 0; i < ver_blocks.size(); ++i) {
+        const std::vector<SubentryPair> &vsubs = ver_blocks[i].subentries;
+        for (size_t j = 0; j < vsubs.size(); ++j) {
+            if (vsubs[j].first == "FMID" && !vsubs[j].second.empty()) {
+                return vsubs[j].second[0];
             }
         }
     }
-    if (const auto *fmid = find_subentry("FMID")) {
-        if (!fmid->empty()) return fmid->front();
-    }
-    if (const auto *hfmid = find_subentry("HOLDFMID")) {
-        if (!hfmid->empty()) return hfmid->front();
-    }
+    /* Fall back to top-level FMID (elements) or HOLDFMID (HOLDDATA). */
+    const std::vector<std::string> *fmid = find_subentry("FMID");
+    if (fmid != nullptr && !fmid->empty()) return (*fmid)[0];
+
+    const std::vector<std::string> *hfmid = find_subentry("HOLDFMID");
+    if (hfmid != nullptr && !hfmid->empty()) return (*hfmid)[0];
+
     return std::string();
 }
 
 /* ---------------- GimapiSession ---------------- */
 
 struct GimapiSession::Impl {
-    APIPGM *fn = nullptr;
+    APIPGM *fn;
 
+    Impl() : fn(nullptr) {}
+
+    /* Release GIMAPI-allocated result chains and message buffers after each call. */
     void free_results(ITEM_LIST *&msgbuff) {
         long rc = 0, cc = 0;
         fn(kCmdFree, nullptr, nullptr, kLang, &rc, &cc, &msgbuff);
@@ -230,11 +330,11 @@ std::string GimapiSession::version() {
     impl_->fn(kCmdVersion, nullptr, reinterpret_cast<void **>(&ver), kLang, &rc, &cc, &msgbuff);
     std::string out;
     if (rc == 0 && ver != nullptr) {
-        char buf[64];
-        std::snprintf(buf, sizeof(buf), "%.2s.%.2s.%.2s (PTF: %.2s, EPTF: %.3s)",
-                      ver->apiver, ver->apirel, ver->apimod,
-                      ver->apiptf, ver->apieptf);
-        out = buf;
+        out = std::string(ver->apiver, 2) + "." +
+              std::string(ver->apirel, 2) + "." +
+              std::string(ver->apimod, 2) +
+              " (PTF: " + std::string(ver->apiptf, 2) +
+              ", EPTF: " + std::string(ver->apieptf, 3) + ")";
     }
     impl_->free_results(msgbuff);
     return out;
@@ -282,7 +382,7 @@ std::vector<ZoneRecord> GimapiSession::fetch_zone_index(const std::string &csi) 
                          it != nullptr; it = it->next) {
                         ZoneRecord rec;
                         if (parse_zone_item(it->data, it->datalen, rec)) {
-                            records.push_back(std::move(rec));
+                            records.push_back(rec);
                         }
                     }
                 }
@@ -300,19 +400,9 @@ int GimapiSession::query_zone(const std::string &csi,
                               const std::string &subent,
                               const std::string &filter,
                               std::vector<CsiEntry> &out,
-                              bool show_progress) {
+                              bool show_progress,
+                              bool include_subentries) {
     if (!impl_) return 16;
-
-    bool is_tty = show_progress && (isatty(fileno(stderr)) != 0);
-    if (is_tty) {
-        if (!filter.empty()) {
-            std::fprintf(stderr, "Querying %s in %s (filter: %s)...",
-                         ent.c_str(), zone.c_str(), filter.c_str());
-        } else {
-            std::fprintf(stderr, "Querying %s in %s...", ent.c_str(), zone.c_str());
-        }
-        std::fflush(stderr);
-    }
 
     std::string star = "*";
     std::string blank;
@@ -325,9 +415,16 @@ int GimapiSession::query_zone(const std::string &csi,
     qp.zonelen      = static_cast<long>(zone.size());
     qp.entrytype    = const_cast<char *>(ent.c_str());
     qp.entrylen     = static_cast<long>(ent.size());
-    qp.subentrytype = subent.empty() ? const_cast<char *>(star.c_str())
-                                     : const_cast<char *>(subent.c_str());
-    qp.subentrylen  = subent.empty() ? 1 : static_cast<long>(subent.size());
+    if (!include_subentries) {
+        qp.subentrytype = const_cast<char *>(blank.c_str());
+        qp.subentrylen  = 0;
+    } else if (subent.empty()) {
+        qp.subentrytype = const_cast<char *>(star.c_str());
+        qp.subentrylen  = 1;
+    } else {
+        qp.subentrytype = const_cast<char *>(subent.c_str());
+        qp.subentrylen  = static_cast<long>(subent.size());
+    }
     qp.filter       = const_cast<char *>(filter.c_str());
     qp.filterlen    = static_cast<long>(filter.size());
 
@@ -335,18 +432,19 @@ int GimapiSession::query_zone(const std::string &csi,
     ITEM_LIST *msgbuff = nullptr;
     long rc = 0, cc = 0;
 
-    impl_->fn(kCmdQuery, &pqp, reinterpret_cast<void **>(&qreslt), kLang, &rc, &cc, &msgbuff);
-
-    /* If '*' failed, retry with blank subentrytype (len 0) */
-    if (rc != 0 && subent.empty()) {
-        if (msgbuff != nullptr) impl_->free_results(msgbuff);
-        rc = 0; cc = 0; qreslt = nullptr;
-        qp.subentrytype = const_cast<char *>(blank.c_str());
-        qp.subentrylen  = 0;
+    {
+        ProgressSpinner spinner(show_progress);
         impl_->fn(kCmdQuery, &pqp, reinterpret_cast<void **>(&qreslt), kLang, &rc, &cc, &msgbuff);
-    }
 
-    if (is_tty) clear_tty_status();
+        /* Some entry types/releases reject subentry="*"; retry with empty subentrytype. */
+        if (rc != 0 && include_subentries && subent.empty()) {
+            if (msgbuff != nullptr) impl_->free_results(msgbuff);
+            rc = 0; cc = 0; qreslt = nullptr;
+            qp.subentrytype = const_cast<char *>(blank.c_str());
+            qp.subentrylen  = 0;
+            impl_->fn(kCmdQuery, &pqp, reinterpret_cast<void **>(&qreslt), kLang, &rc, &cc, &msgbuff);
+        }
+    }
 
     if (rc == 0 && qreslt != nullptr) {
         for (ENTRY_LIST *ce = qreslt; ce != nullptr; ce = ce->next) {
@@ -359,6 +457,7 @@ int GimapiSession::query_zone(const std::string &csi,
         return 0;
     }
 
+    /* RC=4 CC=32000 indicates no entries matched the query in this zone. */
     if (rc == 4 && cc == 32000) {
         if (msgbuff != nullptr) impl_->free_results(msgbuff);
         return 0;
@@ -381,11 +480,6 @@ std::vector<TypeCount> GimapiSession::list_types(const std::string &csi,
     if (!impl_) return types;
 
     bool is_global = (zone == "GLOBAL");
-    bool is_tty = show_progress && (isatty(fileno(stderr)) != 0);
-    if (is_tty) {
-        std::fprintf(stderr, "Discovering entry types in zone %s...", zone.c_str());
-        std::fflush(stderr);
-    }
 
     std::string star = "*";
     std::string blank;
@@ -407,9 +501,12 @@ std::vector<TypeCount> GimapiSession::list_types(const std::string &csi,
     ITEM_LIST *msgbuff = nullptr;
     long rc = 0, cc = 0;
 
-    impl_->fn(kCmdQuery, &pqp, reinterpret_cast<void **>(&qreslt), kLang, &rc, &cc, &msgbuff);
-    if (is_tty) clear_tty_status();
+    {
+        ProgressSpinner spinner(show_progress);
+        impl_->fn(kCmdQuery, &pqp, reinterpret_cast<void **>(&qreslt), kLang, &rc, &cc, &msgbuff);
+    }
 
+    /* Fall back to blank entrytype if wildcard '*' is rejected. */
     if (rc != 0) {
         if (msgbuff != nullptr) impl_->free_results(msgbuff);
         rc = 0; cc = 0; qreslt = nullptr;
@@ -422,6 +519,7 @@ std::vector<TypeCount> GimapiSession::list_types(const std::string &csi,
         for (ENTRY_LIST *ce = qreslt; ce != nullptr; ce = ce->next) {
             std::string tname = trim_copy(ce->type, kLenEtype);
             if (tname.empty()) continue;
+            /* Hide zone-definition control entries when listing a target/DLIB zone. */
             if (!is_global &&
                 (tname == "TARGETZONE" || tname == "DLIBZONE" ||
                  tname == "GLOBALZONE" || tname == "ZONESET")) {
@@ -431,7 +529,7 @@ std::vector<TypeCount> GimapiSession::list_types(const std::string &csi,
             for (CSI_ENTRY *centry = ce->entries; centry != nullptr; centry = centry->next) {
                 ++n_entries;
             }
-            types.push_back(TypeCount{tname, n_entries});
+            types.push_back(TypeCount(tname, n_entries));
         }
     }
 
@@ -439,8 +537,7 @@ std::vector<TypeCount> GimapiSession::list_types(const std::string &csi,
         impl_->free_results(msgbuff);
     }
 
-    std::sort(types.begin(), types.end(),
-              [](const TypeCount &a, const TypeCount &b) { return a.type < b.type; });
+    std::sort(types.begin(), types.end(), compare_type_count);
     return types;
 }
 
@@ -449,12 +546,6 @@ std::vector<std::string> GimapiSession::list_sourceids(const std::string &csi,
                                                        bool show_progress) {
     std::vector<std::string> result;
     if (!impl_) return result;
-
-    bool is_tty = show_progress && (isatty(fileno(stderr)) != 0);
-    if (is_tty) {
-        std::fprintf(stderr, "Discovering SOURCEIDs in zone %s...", zone.c_str());
-        std::fflush(stderr);
-    }
 
     std::string ent = "SYSMOD";
     std::string sub = "SOURCEID";
@@ -477,8 +568,10 @@ std::vector<std::string> GimapiSession::list_sourceids(const std::string &csi,
     ITEM_LIST *msgbuff = nullptr;
     long rc = 0, cc = 0;
 
-    impl_->fn(kCmdQuery, &pqp, reinterpret_cast<void **>(&qreslt), kLang, &rc, &cc, &msgbuff);
-    if (is_tty) clear_tty_status();
+    {
+        ProgressSpinner spinner(show_progress);
+        impl_->fn(kCmdQuery, &pqp, reinterpret_cast<void **>(&qreslt), kLang, &rc, &cc, &msgbuff);
+    }
 
     if (rc != 0 && rc > 4) {
         print_gimapi_messages("Error querying SOURCEIDs:", rc, cc, msgbuff);
@@ -486,6 +579,7 @@ std::vector<std::string> GimapiSession::list_sourceids(const std::string &csi,
         return result;
     }
 
+    /* std::set deduplicates and sorts SOURCEIDs alphabetically in one pass. */
     std::set<std::string> unique_sids;
     for (ENTRY_LIST *ce = qreslt; ce != nullptr; ce = ce->next) {
         for (CSI_ENTRY *centry = ce->entries; centry != nullptr; centry = centry->next) {

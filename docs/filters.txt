@@ -1,0 +1,57 @@
+smpeq Filter Reference (-f / --filter)
+
+OVERVIEW
+  smpeq accepts either user-friendly shorthand expressions or native IBM GIMAPI
+  filter expressions:
+
+    1. Friendly shorthand (comma-separated, automatically uppercased and quoted):
+         smpeq -z ZOSTA32 -t :ptf -f "date>=26101,date<=26331"
+
+    2. Native GIMAPI syntax (passed through unchanged whenever the expression
+       contains single quotes ', '&', or '|'):
+         smpeq -z ZOSTA32 -t SYSMOD -f "SMODTYPE='PTF' & (BYPASS='YES' | ERROR='YES')"
+
+FRIENDLY SHORTHAND SYNTAX
+  Separate multiple conditions with commas (joined with logical AND '&'):
+    <key><op><value>[,<key><op><value>...]
+
+  Supported operators (checked in order):
+    >=   <=   !=   =   >   <
+
+  Values are automatically uppercased and wrapped in single quotes. Any GIMAPI
+  field name not listed below is passed through as-is (uppercased).
+
+KEY ALIASES
+  Alias    GIMAPI Field    Example
+  -------  --------------  -----------------------------------------
+  type     SMODTYPE        -f "type=ptf"
+  date     INSTALLDATE     -f "date>=26101,date<=26331"
+  time     INSTALLTIME     -f "time>=080000"
+  name     ENAME           -f "name=IEFBR14"
+  vol      VOLUME          -f "vol=SMPR32"
+  dsn      DATASET         -f "dsn=SYS1.LINKLIB"
+  srcid    SOURCEID        -f "srcid=RSU2609"
+
+BOOLEAN SHORTHANDS
+  Bare flag names without an operator expand to <FLAG>='YES':
+
+    bypass   ->  BYPASS='YES'
+    error    ->  ERROR='YES'
+    apply    ->  APPLY='YES'
+    accept   ->  ACCEPT='YES'
+    restore  ->  RESTORE='YES'
+    jclin    ->  JCLIN='YES'
+
+EXAMPLES
+  PTFs for a specific FMID installed on or after Julian date 26001:
+    smpeq -z :target -t :ptf -f "fmid=HOS3310,date>=26001"
+
+  SYSMODs in error or applied with BYPASS:
+    smpeq -z ZOSTA32 -t SYSMOD -f "error"
+    smpeq -z ZOSTA32 -t SYSMOD -f "type=ptf,bypass"
+
+  DDDEFs referencing a specific DASD volume:
+    smpeq -z ZOSTA32 -t DDDEF -f "vol=SMPR32"
+
+  Native GIMAPI expression using OR ('|'):
+    smpeq -z ZOSTA32 -t SYSMOD -f "FMID='HOS3310' | FMID='HBB77E0'"

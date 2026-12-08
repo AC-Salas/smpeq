@@ -1,0 +1,68 @@
+smpeq - Query SMP/E Consolidated Software Inventory (CSI) via GIMAPI
+
+USAGE
+  smpeq [OPTIONS]
+
+OPTIONS
+  -c, --csi <dsn>      CSI dataset name (overrides $SMPEQ_CSI)
+  -z, --zone [name]    Zone name or group selector:
+                         - omit flag to search all cataloged zones
+                         - omit argument (-z) to list cataloged zones
+                         - pass a name (-z MVST100) or group selector:
+                           :target, :dlib, :global
+  -t, --type [type]    Entry type or SYSMOD subtype selector:
+                         - omit argument (-t) to list types in scoped zone(s)
+                         - pass an SMP/E type (SYSMOD, MOD, LMOD, DDDEF, etc.)
+                         - or pass a subtype selector:
+                           :ptf, :usermod, :apar, :function
+  -e, --entry [name]   Entry name:
+                         - omit argument (-e) to list entry names
+                         - pass a name (-e UO06684) for detail (single zone)
+                           or summary table (multiple zones)
+  -s, --sourceid [id]  SOURCEID query:
+                         - omit argument (-s) to list all SOURCEIDs
+                         - pass an ID (-s RSU2609) to list matching SYSMODs
+  -f, --filter <expr>  Filter criteria (friendly key=val or native GIMAPI syntax)
+                       Run 'smpeq --help-filters' for full filter reference
+  --csv                Output results in RFC 4180 CSV format
+  --json               Output results as a JSON array
+  --completion         Print Zsh tab completion script (eval "$(smpeq --completion)")
+  -h, --help           Show this help text
+  --help-filters       Show filter syntax and shorthand reference
+  -v, --version        Display smpeq and SMP/E GIMAPI version
+
+ENVIRONMENT
+  SMPEQ_CSI            Default CSI dataset name when -c/--csi is omitted
+  SMPEQ_DOC_DIR        Override directory for help.txt, filters.txt, and
+                       completion.zsh (searched before ./docs and install dir)
+
+EXAMPLES
+  smpeq -z
+      List all zones in the CSI
+
+  smpeq -z ZOSTA32 -t
+      List all entry types and counts in zone ZOSTA32
+
+  smpeq -t SYSMOD -e UO06684 --csv
+      Check status of PTF UO06684 across all zones in CSV format
+
+  smpeq -z GLOBAL -t HOLDDATA -e UO10216 --json
+      Display hold actions and comments for UO10216 as JSON
+
+  smpeq -z ZOSTA32 -t :usermod
+      List all USERMODs in zone ZOSTA32
+
+  smpeq -z ZOSTA32 -t :ptf -f "date>=26101,date<=26331"
+      List PTFs installed in ZOSTA32 between Julian dates 26101 and 26331
+
+  smpeq -z :target -t :ptf -f "fmid=HOS3310"
+      Find all PTFs for FMID HOS3310 across every target zone
+
+  smpeq -z ZOSTA32 -t DDDEF -f "vol=SMPR32"
+      List DDDEFs in ZOSTA32 pointing to volume SMPR32
+
+NOTES
+  - Zone, type, and entry arguments are automatically uppercased.
+  - Wrap entry names containing '$', '@', or '#' in single quotes so the
+    shell does not expand them (e.g. smpeq -z GLOBAL -t SYSMOD -e 'A$BC001').
+  - Zsh tab completion: add  eval "$(smpeq --completion)"  to your ~/.zshrc.

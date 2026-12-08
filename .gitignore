@@ -1,0 +1,6 @@
+helpdoc.md
+*.o 
+*.x
+smpeq
+dist/
+*.pax

@@ -1,0 +1,4 @@
+* working-tree-encoding=IBM-1047
+.gitattributes working-tree-encoding=UTF-8
+smpeq binary -working-tree-encoding
+test_gimapi binary -working-tree-encoding

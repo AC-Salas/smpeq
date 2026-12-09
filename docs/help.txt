@@ -5,23 +5,25 @@ USAGE
 
 OPTIONS
   -c, --csi <dsn>      CSI dataset name (overrides $SMPEQ_CSI)
-  -z, --zone [name]    Zone name or group selector:
+  -z, --zone [list]    Zone name(s) or group selector(s) (comma-separated):
                          - omit flag to search all cataloged zones
                          - omit argument (-z) to list cataloged zones
-                         - pass a name (-z MVST100) or group selector:
+                         - pass name(s) (-z MVST100,ZOSTA32) or selector(s):
                            :target, :dlib, :global
-  -t, --type [type]    Entry type or SYSMOD subtype selector:
+  -t, --type [list]    Entry type(s) or SYSMOD subtype(s) (comma-separated):
                          - omit argument (-t) to list types in scoped zone(s)
-                         - pass an SMP/E type (SYSMOD, MOD, LMOD, DDDEF, etc.)
-                         - or pass a subtype selector:
+                         - pass SMP/E type(s) (SYSMOD, MOD, LMOD, DDDEF, etc.)
+                         - or subtype selector(s):
                            :ptf, :usermod, :apar, :function
-  -e, --entry [name]   Entry name:
-                         - omit argument (-e) to list entry names
-                         - pass a name (-e UO06684) for detail (single zone)
-                           or summary table (multiple zones)
-  -s, --sourceid [id]  SOURCEID query:
+  -e, --entry [list]   Entry name(s) (comma-separated):
+                         - pass a single name in one zone for detail view
+                         - pass multiple names (-e UO06684,UO10216) or search
+                           multiple zones for a summary table
+  -s, --sourceid [list]
+                       SOURCEID(s) (comma-separated):
                          - omit argument (-s) to list all SOURCEIDs
-                         - pass an ID (-s RSU2609) to list matching SYSMODs
+                         - pass ID(s) (-s RSU2609,PUT2611) to list matching
+                           SYSMODs
   -f, --filter <expr>  Filter criteria (friendly key=val or native GIMAPI syntax)
                        Run 'smpeq --help-filters' for full filter reference
   --csv                Output results in RFC 4180 CSV format
@@ -43,14 +45,17 @@ EXAMPLES
   smpeq -z ZOSTA32 -t
       List all entry types and counts in zone ZOSTA32
 
+  smpeq -z MVST100,ZOSTA32 -t SYSMOD -e UO06684,UO10216
+      Check status of two PTFs across two zones
+
   smpeq -t SYSMOD -e UO06684 --csv
       Check status of PTF UO06684 across all zones in CSV format
 
   smpeq -z GLOBAL -t HOLDDATA -e UO10216 --json
       Display hold actions and comments for UO10216 as JSON
 
-  smpeq -z ZOSTA32 -t :usermod
-      List all USERMODs in zone ZOSTA32
+  smpeq -z ZOSTA32 -t :ptf,:usermod
+      List all PTFs and USERMODs in zone ZOSTA32
 
   smpeq -z ZOSTA32 -t :ptf -f "date>=26101,date<=26331"
       List PTFs installed in ZOSTA32 between Julian dates 26101 and 26331
@@ -62,7 +67,7 @@ EXAMPLES
       List DDDEFs in ZOSTA32 pointing to volume SMPR32
 
 NOTES
-  - Zone, type, and entry arguments are automatically uppercased.
+  - Zone, type, entry, and sourceid arguments are automatically uppercased.
   - Wrap entry names containing '$', '@', or '#' in single quotes so the
     shell does not expand them (e.g. smpeq -z GLOBAL -t SYSMOD -e 'A$BC001').
   - Zsh tab completion: add  eval "$(smpeq --completion)"  to your ~/.zshrc.

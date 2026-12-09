@@ -28,7 +28,7 @@ namespace {
         return out;
     }
 
-    /* escape quotes, backslashes, newlines, tabs and control characters */
+    /* Escape quotes, backslashes, newlines, tabs, and control characters. */
     std::string json_escape(const std::string &s) {
         std::string out;
         out.reserve(s.size() + 8);
@@ -56,7 +56,7 @@ namespace {
         return out;
     }
 
-    /* joins a vector of strings iwth a separator, optinally truncating after max_items with "..." */
+    /* Join a vector of strings with a separator, optionally truncating after max_items with " ...". */
     std::string join_items(const std::vector<std::string> &items,
                            const std::string &sep,
                            size_t max_items = 0) {
@@ -72,7 +72,7 @@ namespace {
         return out;
     }
 
-    /* Returns the first string value for a given subentry key on a CSIentry, on empty string if missing */
+    /* Return the first string value for a given subentry key on a CsiEntry, or empty string if missing. */
     std::string first_val(const CsiEntry &entry, const std::string &key) {
         const std::vector<std::string> *v = entry.find_subentry(key);
         if (v && !v->empty()) {
@@ -81,7 +81,7 @@ namespace {
         return std::string();
     }
 
-    /* appends a key=value pair (comma-separated) to dest when val is non-empty */
+    /* Append a key=value pair (comma-separated) to dest when val is non-empty. */
     void append_kv(std::string &dest, const std::string &label, const std::string &val) {
         if (val.empty()) return;
         if (!dest.empty()) dest += ", ";
@@ -154,7 +154,7 @@ namespace {
         return out;
     }
 
-    /* Prints subentry key-value pairs as JSON arrays, keeping 0-1 item arrays on one line and wrapping larger item arrays */
+    /* Print subentry key-value pairs as JSON arrays, keeping 0-1 item arrays on one line and wrapping larger arrays. */
     void print_subentry_list_json(const std::vector<SubentryPair> &subs,
                                   const std::string &indent) {
         for (size_t i = 0; i < subs.size(); ++i) {
@@ -185,7 +185,7 @@ namespace {
 /* ----------------------- Zones ------------------------- */
 /*---------------------------------------------------------*/
 
-/* FOrmats and prints calatloged zone records as a pipe-delimted table, CSV or JSON */
+/* Format and print cataloged zone records as a pipe-delimited table, CSV, or JSON. */
 void print_zones(const std::vector<ZoneRecord> &zones, OutputFormat fmt) {
     if (fmt == FORMAT_CSV) {
         std::printf("ZONE,TYPE,CSI_DATASET\n");
@@ -221,15 +221,13 @@ void print_zones(const std::vector<ZoneRecord> &zones, OutputFormat fmt) {
 /* -------------------- Entry Types ---------------------- */
 /*---------------------------------------------------------*/
 
-/* Formats and prints a zon'es type count summary */
-void print_types(const std::string &zone,
-                 const std::vector<TypeCount> &types,
-                 OutputFormat fmt) {
+/* Format and print entry type count summaries across one or more zones. */
+void print_types(const std::vector<ZoneTypeCount> &types, OutputFormat fmt) {
     if (fmt == FORMAT_CSV) {
         std::printf("ZONE,TYPE,COUNT\n");
         for (size_t i = 0; i < types.size(); ++i) {
             std::printf("\"%s\",\"%s\",%d\n",
-                        csv_escape(zone).c_str(),
+                        csv_escape(types[i].zone).c_str(),
                         csv_escape(types[i].type).c_str(),
                         types[i].count);
         }
@@ -237,7 +235,7 @@ void print_types(const std::string &zone,
         std::printf("[\n");
         for (size_t i = 0; i < types.size(); ++i) {
             std::printf("  {\n");
-            std::printf("    \"zone\": \"%s\",\n", json_escape(zone).c_str());
+            std::printf("    \"zone\": \"%s\",\n", json_escape(types[i].zone).c_str());
             std::printf("    \"type\": \"%s\",\n", json_escape(types[i].type).c_str());
             std::printf("    \"count\": %d\n", types[i].count);
             std::printf("  }%s\n", (i + 1 < types.size()) ? "," : "");
@@ -248,7 +246,7 @@ void print_types(const std::string &zone,
         std::printf("---------+--------------+--------\n");
         for (size_t i = 0; i < types.size(); ++i) {
             std::printf("%-8s | %-12s | %d\n",
-                        zone.c_str(),
+                        types[i].zone.c_str(),
                         types[i].type.c_str(),
                         types[i].count);
         }
@@ -259,23 +257,21 @@ void print_types(const std::string &zone,
 /* --------------------- SOURCEIDs ----------------------- */
 /*---------------------------------------------------------*/
 
-/* Formats and prints a zone's SOURCEID list */
-void print_sourceids(const std::string &zone,
-                     const std::vector<std::string> &sourceids,
-                     OutputFormat fmt) {
+/* Format and print SOURCEID lists across one or more zones. */
+void print_sourceids(const std::vector<ZoneSourceId> &sourceids, OutputFormat fmt) {
     if (fmt == FORMAT_CSV) {
         std::printf("ZONE,SOURCEID\n");
         for (size_t i = 0; i < sourceids.size(); ++i) {
             std::printf("\"%s\",\"%s\"\n",
-                        csv_escape(zone).c_str(),
-                        csv_escape(sourceids[i]).c_str());
+                        csv_escape(sourceids[i].zone).c_str(),
+                        csv_escape(sourceids[i].sourceid).c_str());
         }
     } else if (fmt == FORMAT_JSON) {
         std::printf("[\n");
         for (size_t i = 0; i < sourceids.size(); ++i) {
             std::printf("  {\n");
-            std::printf("    \"zone\": \"%s\",\n", json_escape(zone).c_str());
-            std::printf("    \"sourceid\": \"%s\"\n", json_escape(sourceids[i]).c_str());
+            std::printf("    \"zone\": \"%s\",\n", json_escape(sourceids[i].zone).c_str());
+            std::printf("    \"sourceid\": \"%s\"\n", json_escape(sourceids[i].sourceid).c_str());
             std::printf("  }%s\n", (i + 1 < sourceids.size()) ? "," : "");
         }
         std::printf("]\n");
@@ -283,7 +279,7 @@ void print_sourceids(const std::string &zone,
         std::printf("%-8s | %s\n", "ZONE", "SOURCEID");
         std::printf("---------+--------------------\n");
         for (size_t i = 0; i < sourceids.size(); ++i) {
-            std::printf("%-8s | %s\n", zone.c_str(), sourceids[i].c_str());
+            std::printf("%-8s | %s\n", sourceids[i].zone.c_str(), sourceids[i].sourceid.c_str());
         }
     }
 }
@@ -292,7 +288,7 @@ void print_sourceids(const std::string &zone,
 /* -------------------- CSI Entries ---------------------- */
 /*---------------------------------------------------------*/
 
-/* Formats and prints entry results across all supported layouts */
+/* Format and print entry results across all supported layouts. */
 void print_entries(const std::vector<CsiEntry> &entries,
                    OutputFormat fmt,
                    const std::string &zone_type) {
@@ -308,16 +304,6 @@ void print_entries(const std::vector<CsiEntry> &entries,
                         entries[i].etype.c_str(),
                         entries[i].name.c_str(),
                         fmid.c_str());
-        }
-    } else if (fmt == FORMAT_LIST) {
-        if (entries.empty()) return;
-        std::printf("%-8s | %-8s | %-8s\n", "ZONE", "TYPE", "ENTRY");
-        std::printf("---------+----------+---------\n");
-        for (size_t i = 0; i < entries.size(); ++i) {
-            std::printf("%-8s | %-8s | %-8s\n",
-                        entries[i].zone.c_str(),
-                        entries[i].etype.c_str(),
-                        entries[i].name.c_str());
         }
     } else if (fmt == FORMAT_CSV) {
         std::printf("ZONE,TYPE,ENTRY,FMID,DETAILS\n");

@@ -19,22 +19,38 @@ enum OutputFormat {
     FORMAT_PIPE   = 0,  /* Pipe-delimited summary table (default) */
     FORMAT_CSV    = 1,  /* RFC 4180 comma-separated values */
     FORMAT_JSON   = 2,  /* Pretty-printed JSON array */
-    FORMAT_DETAIL = 3,  /* Full subentry detail card (single zone + single entry) */
-    FORMAT_LIST   = 4   /* Compact ZONE | TYPE | ENTRY listing (-e with no arg) */
+    FORMAT_DETAIL = 3   /* Full subentry detail card (single zone + single entry) */
+};
+
+/* Entry type count tagged with its owning zone name */
+struct ZoneTypeCount {
+    std::string zone;
+    std::string type;
+    int count;
+
+    ZoneTypeCount() : count(0) {}
+    ZoneTypeCount(const std::string &z, const std::string &t, int c)
+        : zone(z), type(t), count(c) {}
+};
+
+/* SOURCEID tagged with its owning zone name */
+struct ZoneSourceId {
+    std::string zone;
+    std::string sourceid;
+
+    ZoneSourceId() {}
+    ZoneSourceId(const std::string &z, const std::string &s)
+        : zone(z), sourceid(s) {}
 };
 
 /* Print cataloged zones in the requested format */
 void print_zones(const std::vector<ZoneRecord> &zones, OutputFormat fmt);
 
-/* Print entry types and counts for a zone in the requested format */
-void print_types(const std::string &zone,
-                 const std::vector<TypeCount> &types,
-                 OutputFormat fmt);
+/* Print entry types and counts across one or more zones in the requested format */
+void print_types(const std::vector<ZoneTypeCount> &types, OutputFormat fmt);
 
-/* Print distinct SOURCEIDs for a zone in the requested format */
-void print_sourceids(const std::string &zone,
-                     const std::vector<std::string> &sourceids,
-                     OutputFormat fmt);
+/* Print distinct SOURCEIDs across one or more zones in the requested format */
+void print_sourceids(const std::vector<ZoneSourceId> &sourceids, OutputFormat fmt);
 
 /*
  * Print queried CSI entries in the requested format.

@@ -8,21 +8,26 @@ OPTIONS
   -z, --zone [list]    Zone name(s) or group selector(s) (comma-separated):
                          - omit flag to search all cataloged zones
                          - omit argument (-z) to list cataloged zones
-                         - pass name(s) (-z MVST100,ZOSTA32) or selector(s):
+                         - pass name(s) (-z MVST100,MVST200) or selector(s):
                            :target, :dlib, :global
   -t, --type [list]    Entry type(s) or SYSMOD subtype(s) (comma-separated):
-                         - omit flag to search all entry types
-                         - omit argument (-t) to list matching entry types
+                         - omit flag to search all entry types (or SYSMOD
+                           when -s is used)
+                         - omit argument (-t) to list matching entry types in
+                           scoped zone(s)
                          - pass SMP/E type(s) (SYSMOD, MOD, LMOD, DDDEF, etc.)
                          - or subtype selector(s):
                            :ptf, :usermod, :apar, :function
   -e, --entry <list>   Entry name(s) (comma-separated):
-                         - single match displays full subentry detail card
-                         - multiple matches display a summary table
+                         - omit flag to query all entries
+                         - pass a single name (-e UJ00001) for detail view
+                           (when one match is found) or summary table
+                         - pass multiple names (-e UJ00001,UJ00002) or search
+                           multiple zones for a summary table
   -s, --sourceid [list]
                        SOURCEID(s) (comma-separated):
                          - omit argument (-s) to list all SOURCEIDs
-                         - pass ID(s) (-s RSU2609,PUT2611) to list matching
+                         - pass ID(s) (-s RSU2501,PUT2501) to list matching
                            SYSMODs
   -f, --filter <expr>  Filter criteria (friendly key=val or native GIMAPI syntax)
                        Run 'smpeq --help-filters' for full filter reference
@@ -42,35 +47,35 @@ EXAMPLES
   smpeq -z
       List all zones in the CSI
 
-  smpeq -z ZOSTA32 -t
-      List all entry types and counts in zone ZOSTA32
+  smpeq -z MVST100 -t
+      List all entry types and counts in zone MVST100
 
-  smpeq -z ZOSTA32 -e ISTSTATS
-      Search all entry types in ZOSTA32 for ISTSTATS
+  smpeq -z MVST100 -t -e IEFBR14
+      List which entry types in MVST100 contain IEFBR14
 
-  smpeq -z ZOSTA32 -t -e AOPWIN32
-      List entry types in ZOSTA32 containing AOPWIN32
+  smpeq -z MVST100 -e IEFBR14
+      Search all entry types in MVST100 for IEFBR14
 
-  smpeq -z MVST100,ZOSTA32 -t SYSMOD -e UO06684,UO10216
+  smpeq -z MVST100,MVST200 -t SYSMOD -e UJ00001,UJ00002
       Check status of two PTFs across two zones
 
-  smpeq -t SYSMOD -e UO06684 --csv
-      Check status of PTF UO06684 across all zones in CSV format
+  smpeq -t SYSMOD -e UJ00001 --csv
+      Check status of PTF UJ00001 across all zones in CSV format
 
-  smpeq -z GLOBAL -t HOLDDATA -e UO10216 --json
-      Display hold actions and comments for UO10216 as JSON
+  smpeq -z GLOBAL -t HOLDDATA -e UJ00002 --json
+      Display hold actions and comments for UJ00002 as JSON
 
-  smpeq -z ZOSTA32 -t :ptf,:usermod
-      List all PTFs and USERMODs in zone ZOSTA32
+  smpeq -z MVST100 -t :ptf,:usermod
+      List all PTFs and USERMODs in zone MVST100
 
-  smpeq -z ZOSTA32 -t :ptf -f "date>=26101,date<=26331"
-      List PTFs installed in ZOSTA32 between Julian dates 26101 and 26331
+  smpeq -z MVST100 -t :ptf -f "date>=25101,date<=25331"
+      List PTFs installed in MVST100 between Julian dates 25101 and 25331
 
-  smpeq -z :target -t :ptf -f "fmid=HOS3310"
-      Find all PTFs for FMID HOS3310 across every target zone
+  smpeq -z :target -t :ptf -f "fmid=HXYZ100"
+      Find all PTFs for FMID HXYZ100 across every target zone
 
-  smpeq -z ZOSTA32 -t DDDEF -f "vol=SMPR32"
-      List DDDEFs in ZOSTA32 pointing to volume SMPR32
+  smpeq -z MVST100 -t DDDEF -f "vol=VOL001"
+      List DDDEFs in MVST100 pointing to volume VOL001
 
 NOTES
   - Zone, type, entry, and sourceid arguments are automatically uppercased.

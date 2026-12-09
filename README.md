@@ -42,13 +42,13 @@ make install
 If you usually query the same CSI, you can set `SMPEQ_CSI` in your shell config (`.zshrc`, `.profile`, etc.):
 
 ```sh
-export SMPEQ_CSI=GIME.VSM.GLOBAL.CSI
+export SMPEQ_CSI=SMPE.GLOBAL.CSI
 ```
 
 Alternatively, you can pass the CSI data set name on any command using `-c` (or `--csi`) to override the current setting:
 
 ```sh
-smpeq -c GIME.VSM.GLOBAL.CSI ...
+smpeq -c SMPE.GLOBAL.CSI ...
 ```
 
 ---
@@ -67,28 +67,38 @@ smpeq -z
 
 ### List all entry types in a zone (and entry count for each)
 ```sh
-smpeq -z ZOSTA32 -t
+smpeq -z MVST100 -t
 ```
-*(Omitting `-t` with `-z ZOSTA32` produces the same entry-type listing.)*
+*(Omitting `-t` with `-z MVST100` produces the same entry-type listing.)*
 
-### Check the status of a PTF across all zones (CSV output)
+### Find which entry types contain a given entry name
 ```sh
-smpeq -t SYSMOD -e UO06684 --csv
+smpeq -z MVST100 -t -e IEFBR14
+```
+
+### Search all entry types in a zone for an entry name
+```sh
+smpeq -z MVST100 -e IEFBR14
+```
+
+### Check the status of PTFs across multiple zones (CSV output)
+```sh
+smpeq -z MVST100,MVST200 -t SYSMOD -e UJ00001,UJ00002 --csv
 ```
 
 ### Display the hold actions and comments for a PTF in the GLOBAL zone (JSON output)
 ```sh
-smpeq -z GLOBAL -t HOLDDATA -e UO10216 --json
+smpeq -z GLOBAL -t HOLDDATA -e UJ00002 --json
 ```
 
-### List all USERMODs in a zone
+### List all PTFs and USERMODs in a zone
 ```sh
-smpeq -z ZOSTA32 -t :usermod
+smpeq -z MVST100 -t :ptf,:usermod
 ```
 
-### List all PTFs installed in a zone between Julian dates 26101 and 26331 (2026-04-11 to 2026-11-27)
+### List all PTFs installed in a zone between Julian dates 25101 and 25331
 ```sh
-smpeq -z ZOSTA32 -t :ptf -f "date>=26101,date<=26331"
+smpeq -z MVST100 -t :ptf -f "date>=25101,date<=25331"
 ```
 
 ### Show help for GIMAPI filters (`-f "..."`)
@@ -98,17 +108,17 @@ smpeq --help-filters
 
 ### List all PTFs in a target zone associated with a SOURCEID
 ```sh
-smpeq -z ZOSTA32 -t :ptf -s PUT2611
+smpeq -z MVST100 -t :ptf -s PUT2501
 ```
 
 ### Find all PTFs for a specific FMID across every target zone
 ```sh
-smpeq -z :target -t :ptf -f "fmid=HOS3310"
+smpeq -z :target -t :ptf -f "fmid=HXYZ100"
 ```
 
 ### List all DDDEFs pointing to a specific DASD volume
 ```sh
-smpeq -z ZOSTA32 -t DDDEF -f "volume=SMPR32"
+smpeq -z MVST100 -t DDDEF -f "volume=VOL001"
 ```
 
 ---
@@ -118,11 +128,11 @@ smpeq -z ZOSTA32 -t DDDEF -f "volume=SMPR32"
 | Flag | Long Flag | Description |
 | :--- | :--- | :--- |
 | `-c <dsn>` | `--csi <dsn>` | CSI data set name (optional if `SMPEQ_CSI` is set). |
-| `-z [name]` | `--zone [name]` | Zone to query: omit flag to query all zones; omit argument (`-z`) to list cataloged zones; pass a name (`-z MVST100`) or group (`-z :target`, `-z :dlib`, `-z :global`). Passing `-z <name>` with no other query flags lists entry types in that zone. |
-| `-t [type]` | `--type [type]` | Entry type to query: omit argument (`-t`) to list entry types in the scoped zone(s); pass an SMP/E type (`-t SYSMOD`, `-t MOD`, `-t LMOD`, `-t DDDEF`) or SYSMOD subtype (`-t :ptf`, `-t :usermod`, `-t :apar`, `-t :function`). |
-| `-e [name]` | `--entry [name]` | Entry name: omit argument to list all entries of the selected type; pass a name (`-e IEFBR14`) for a full detail card (single zone) or summary table (multiple zones). |
-| `-s [id]` | `--sourceid [id]` | SOURCEID query: omit argument (`-s`) to list all SOURCEIDs in the scoped zone(s); pass an ID (`-s RSU2609`) to list matching SYSMODs. |
-| `-f <expr>` | `--filter <expr>` | Filter expression using `key=val` or native GIMAPI syntax (e.g. `-f type=ptf`, `-f "date>=26001,date<=26090"`). |
+| `-z [list]` | `--zone [list]` | Zone(s) to query (comma-separated): omit flag to query all zones; omit argument (`-z`) to list cataloged zones; pass name(s) (`-z MVST100,MVST200`) or selector(s) (`:target`, `:dlib`, `:global`). Passing `-z <name>` with no other query flags lists entry types in that zone. |
+| `-t [list]` | `--type [list]` | Entry type(s) to query (comma-separated): omit flag to search all entry types (or `SYSMOD` when `-s` is used); omit argument (`-t`) to list matching entry types in the scoped zone(s); pass SMP/E type(s) (`SYSMOD`, `MOD`, `LMOD`, `DDDEF`) or SYSMOD subtype(s) (`:ptf`, `:usermod`, `:apar`, `:function`). |
+| `-e <list>` | `--entry <list>` | Entry name(s) (comma-separated): omit flag to query all entries; pass a single name (`-e IEFBR14`) for a full detail card (when one match is found) or summary table (when multiple matches are found). |
+| `-s [list]` | `--sourceid [list]` | SOURCEID query (comma-separated): omit argument (`-s`) to list all SOURCEIDs in the scoped zone(s); pass ID(s) (`-s RSU2501,PUT2501`) to list matching SYSMODs. |
+| `-f <expr>` | `--filter <expr>` | Filter expression using `key=val` or native GIMAPI syntax (e.g. `-f type=ptf`, `-f "date>=25001,date<=25090"`). |
 | | `--csv` | Output as CSV. |
 | | `--json` | Output as JSON. |
 | | `--completion` | Print the Zsh tab completion script (use with `eval`). |
@@ -130,7 +140,7 @@ smpeq -z ZOSTA32 -t DDDEF -f "volume=SMPR32"
 | | `--help-filters` | Show filter syntax and alias reference. |
 | `-v` | `--version` | Show `smpeq` and SMP/E `GIMAPI` version info. |
 
-All zone, type, and entry names are automatically uppercased. Broad queries without `-e <name>` and multi-zone `-e <name>` queries display a uniform `ZONE | TYPE | ENTRY | FMID` summary table; single-zone `-e <name>` queries display a full detail card.
+All zone, type, entry, and SOURCEID arguments are automatically uppercased. Broad queries without `-e <list>` and multi-match `-e <list>` queries display a uniform `ZONE | TYPE | ENTRY | FMID` summary table; single-match `-e <name>` queries display a full detail card.
 
 ---
 

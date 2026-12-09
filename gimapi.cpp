@@ -153,6 +153,12 @@ namespace {
         return entry;
     }
 
+    /* Return true if etype is a zone-definition control entry hidden in target/DLIB zones. */
+    bool is_zone_control_entry(const std::string &etype) {
+        return etype == "TARGETZONE" || etype == "DLIBZONE" ||
+               etype == "GLOBALZONE" || etype == "ZONESET";
+    }
+
     /* order typecount records alphabetically by entry type */
     bool compare_type_count(const TypeCount &a, const TypeCount &b) {
         return a.type < b.type;
@@ -409,7 +415,7 @@ std::vector<ZoneRecord> GimapiSession::fetch_zone_index(const std::string &csi) 
     return records;
 }
 
-/* Executes GIMPAI query against a single zone */
+/* Executes GIMAPI query against a single zone */
 int GimapiSession::query_zone(const std::string &csi,
                               const std::string &zone,
                               const std::string &ent,
@@ -420,6 +426,8 @@ int GimapiSession::query_zone(const std::string &csi,
                               bool include_subentries) {
     if (!impl_) return 16;
 
+    bool is_wildcard = (ent.empty() || ent == "*");
+    bool is_global   = (zone == "GLOBAL");
     std::string star = "*";
     std::string blank;
 
@@ -429,8 +437,9 @@ int GimapiSession::query_zone(const std::string &csi,
     qp.csilen       = static_cast<long>(csi.size());
     qp.zone         = const_cast<char *>(zone.c_str());
     qp.zonelen      = static_cast<long>(zone.size());
-    qp.entrytype    = const_cast<char *>(ent.c_str());
-    qp.entrylen     = static_cast<long>(ent.size());
+    qp.entrytype    = is_wildcard ? const_cast<char *>(star.c_str())
+                                  : const_cast<char *>(ent.c_str());
+    qp.entrylen     = is_wildcard ? 1 : static_cast<long>(ent.size());
     if (!include_subentries) {
         qp.subentrytype = const_cast<char *>(blank.c_str());
         qp.subentrylen  = 0;
@@ -452,8 +461,17 @@ int GimapiSession::query_zone(const std::string &csi,
         ProgressSpinner spinner(show_progress);
         impl_->fn(kCmdQuery, &pqp, reinterpret_cast<void **>(&qreslt), kLang, &rc, &cc, &msgbuff);
 
+        /* Fall back to blank entrytype if wildcard '*' is rejected (unless no-match RC=4 CC=32000). */
+        if (rc != 0 && !(rc == 4 && cc == 32000) && is_wildcard) {
+            if (msgbuff != nullptr) impl_->free_results(msgbuff);
+            rc = 0; cc = 0; qreslt = nullptr;
+            qp.entrytype = const_cast<char *>(blank.c_str());
+            qp.entrylen  = 0;
+            impl_->fn(kCmdQuery, &pqp, reinterpret_cast<void **>(&qreslt), kLang, &rc, &cc, &msgbuff);
+        }
+
         /* Some entry types/releases reject subentry="*"; retry with empty subentrytype. */
-        if (rc != 0 && include_subentries && subent.empty()) {
+        if (rc != 0 && !(rc == 4 && cc == 32000) && include_subentries && subent.empty()) {
             if (msgbuff != nullptr) impl_->free_results(msgbuff);
             rc = 0; cc = 0; qreslt = nullptr;
             qp.subentrytype = const_cast<char *>(blank.c_str());
@@ -465,6 +483,9 @@ int GimapiSession::query_zone(const std::string &csi,
     if (rc == 0 && qreslt != nullptr) {
         for (ENTRY_LIST *ce = qreslt; ce != nullptr; ce = ce->next) {
             std::string etype = trim_copy(ce->type, kLenEtype);
+            if (is_wildcard && !is_global && is_zone_control_entry(etype)) {
+                continue;
+            }
             for (CSI_ENTRY *centry = ce->entries; centry != nullptr; centry = centry->next) {
                 out.push_back(convert_csi_entry(centry, etype));
             }
@@ -537,9 +558,7 @@ std::vector<TypeCount> GimapiSession::list_types(const std::string &csi,
             std::string tname = trim_copy(ce->type, kLenEtype);
             if (tname.empty()) continue;
             /* Hide zone-definition control entries when listing a target/DLIB zone. */
-            if (!is_global &&
-                (tname == "TARGETZONE" || tname == "DLIBZONE" ||
-                 tname == "GLOBALZONE" || tname == "ZONESET")) {
+            if (!is_global && is_zone_control_entry(tname)) {
                 continue;
             }
             int n_entries = 0;

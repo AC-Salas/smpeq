@@ -11,14 +11,14 @@ OPTIONS
                          - pass name(s) (-z MVST100,ZOSTA32) or selector(s):
                            :target, :dlib, :global
   -t, --type [list]    Entry type(s) or SYSMOD subtype(s) (comma-separated):
-                         - omit argument (-t) to list types in scoped zone(s)
+                         - omit flag to search all entry types
+                         - omit argument (-t) to list matching entry types
                          - pass SMP/E type(s) (SYSMOD, MOD, LMOD, DDDEF, etc.)
                          - or subtype selector(s):
                            :ptf, :usermod, :apar, :function
-  -e, --entry [list]   Entry name(s) (comma-separated):
-                         - pass a single name in one zone for detail view
-                         - pass multiple names (-e UO06684,UO10216) or search
-                           multiple zones for a summary table
+  -e, --entry <list>   Entry name(s) (comma-separated):
+                         - single match displays full subentry detail card
+                         - multiple matches display a summary table
   -s, --sourceid [list]
                        SOURCEID(s) (comma-separated):
                          - omit argument (-s) to list all SOURCEIDs
@@ -44,6 +44,12 @@ EXAMPLES
 
   smpeq -z ZOSTA32 -t
       List all entry types and counts in zone ZOSTA32
+
+  smpeq -z ZOSTA32 -e ISTSTATS
+      Search all entry types in ZOSTA32 for ISTSTATS
+
+  smpeq -z ZOSTA32 -t -e AOPWIN32
+      List entry types in ZOSTA32 containing AOPWIN32
 
   smpeq -z MVST100,ZOSTA32 -t SYSMOD -e UO06684,UO10216
       Check status of two PTFs across two zones

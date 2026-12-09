@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -279,10 +280,11 @@ int main(int argc, char *argv[]) {
                 list_types_mode = true;
             }
         } else if (arg == "-e" || arg == "--entry") {
-            if (has_next_value(i, argc, argv)) {
-                append_csv_list(argv[++i], entry_args);
+            if (!has_next_value(i, argc, argv)) {
+                std::cerr << "Error: " << arg << " requires an entry name.\n";
+                return 1;
             }
-            /* Empty -e behaves identically to omitting -e. */
+            append_csv_list(argv[++i], entry_args);
         } else if (arg == "-s" || arg == "--sourceid") {
             if (has_next_value(i, argc, argv)) {
                 append_csv_list(argv[++i], sourceid_args);
@@ -349,20 +351,6 @@ int main(int argc, char *argv[]) {
         list_types_mode = true;
     }
 
-    if (list_types_mode) {
-        std::vector<ZoneTypeCount> all_types;
-        for (size_t i = 0; i < scoped_zones.size(); ++i) {
-            std::vector<TypeCount> types = session.list_types(csi, scoped_zones[i].name, true);
-            for (size_t j = 0; j < types.size(); ++j) {
-                all_types.push_back(ZoneTypeCount(scoped_zones[i].name,
-                                                  types[j].type,
-                                                  types[j].count));
-            }
-        }
-        print_types(all_types, fmt);
-        return 0;
-    }
-
     if (list_sourceids_mode) {
         std::vector<ZoneSourceId> all_sids;
         if (zone_args.empty()) {
@@ -400,9 +388,43 @@ int main(int argc, char *argv[]) {
         append_filter(common_filter, translated);
     }
 
-    /* Default to SYSMOD when -t is omitted. */
+    if (list_types_mode) {
+        std::vector<ZoneTypeCount> all_types;
+        if (common_filter.empty()) {
+            for (size_t i = 0; i < scoped_zones.size(); ++i) {
+                std::vector<TypeCount> types = session.list_types(csi, scoped_zones[i].name, true);
+                for (size_t j = 0; j < types.size(); ++j) {
+                    all_types.push_back(ZoneTypeCount(scoped_zones[i].name,
+                                                      types[j].type,
+                                                      types[j].count));
+                }
+            }
+        } else {
+            /* Scope type counts to entries matching -e, -s, or -f (skip subentries for speed). */
+            std::string ent = sourceid_args.empty() ? "*" : "SYSMOD";
+            for (size_t i = 0; i < scoped_zones.size(); ++i) {
+                std::vector<CsiEntry> matched;
+                session.query_zone(csi, scoped_zones[i].name, ent, "",
+                                   common_filter, matched, true, false);
+                std::map<std::string, int> counts;
+                for (size_t m = 0; m < matched.size(); ++m) {
+                    ++counts[matched[m].etype];
+                }
+                for (std::map<std::string, int>::const_iterator it = counts.begin();
+                     it != counts.end(); ++it) {
+                    all_types.push_back(ZoneTypeCount(scoped_zones[i].name,
+                                                      it->first,
+                                                      it->second));
+                }
+            }
+        }
+        print_types(all_types, fmt);
+        return 0;
+    }
+
+    /* Omit -t to search all entry types (*), unless -s implies SYSMOD. */
     if (type_args.empty()) {
-        type_args.push_back("SYSMOD");
+        type_args.push_back(sourceid_args.empty() ? "*" : "SYSMOD");
     }
 
     std::vector<CsiEntry> results;
@@ -431,9 +453,9 @@ int main(int argc, char *argv[]) {
         return 0;
     }
 
-    /* Show detail card for single-zone, single-entry queries; otherwise summary table. */
+    /* Show detail card when a specific -e lookup matches a single entry; otherwise summary table. */
     OutputFormat effective_fmt = fmt;
-    if (fmt == FORMAT_PIPE && entry_args.size() == 1 && scoped_zones.size() == 1) {
+    if (fmt == FORMAT_PIPE && !entry_args.empty() && results.size() == 1) {
         effective_fmt = FORMAT_DETAIL;
     }
 

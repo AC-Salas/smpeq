@@ -43,7 +43,7 @@ if (( $+functions[compdef] )); then
                 if [[ -n "$type_val" ]]; then
                     local zflag=""
                     [[ -n "$zone_val" ]] && zflag="-z $zone_val"
-                    items=(${(f)"$("$cmd" ${=csi_flag} ${=zflag} -t "$type_val" -e --csv 2>/dev/null | awk -F, 'NR>1 {gsub(/"/,"", $3); if($3 != "") print $3}')"})
+                    items=(${(f)"$("$cmd" ${=csi_flag} ${=zflag} -t "$type_val" --csv 2>/dev/null | awk -F, 'NR>1 {gsub(/"/,"", $3); if($3 != "") print $3}')"})
                     compadd -a items
                 fi
                 return ;;
@@ -121,7 +121,7 @@ else
                 if [[ -n "$type_val" ]]; then
                     local zflag=""
                     [[ -n "$zone_val" ]] && zflag="-z $zone_val"
-                    reply=(${(f)"$("$cmd" ${=csi_flag} ${=zflag} -t "$type_val" -e --csv 2>/dev/null | awk -F, 'NR>1 {gsub(/"/,"", $3); if($3 != "") print $3}')"})
+                    reply=(${(f)"$("$cmd" ${=csi_flag} ${=zflag} -t "$type_val" --csv 2>/dev/null | awk -F, 'NR>1 {gsub(/"/,"", $3); if($3 != "") print $3}')"})
                 else
                     reply=()
                 fi

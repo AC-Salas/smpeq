@@ -34,6 +34,15 @@ void print_usage_hint(const char *prog) {
               << " [OPTIONS]  (run 'smpeq -h' for full documentation)\n";
 }
 
+/* Print the active SMPEQ_CSI environment variable, or (not set) if unset/empty. */
+void print_active_csi(std::ostream &os) {
+    const char *env_csi = std::getenv("SMPEQ_CSI");
+    std::string active_csi = (env_csi && env_csi[0] != '\0')
+                                 ? to_upper(env_csi)
+                                 : "(not set)";
+    os << "CSI (SMPEQ_CSI): " << active_csi << "\n";
+}
+
 /* Search standard locations for an external doc/script file and stream it to stdout.
    Search order: $SMPEQ_DOC_DIR -> ./docs -> . -> <bindir>/docs -> <bindir>/../share/smpeq -> SMPEQ_DOCDIR. */
 bool print_doc_file(const std::string &filename, const char *argv0) {
@@ -149,6 +158,7 @@ std::vector<ZoneRecord> resolve_zones(GimapiSession &session,
 int main(int argc, char *argv[]) {
     if (argc == 1) {
         print_usage_hint(argv[0]);
+        print_active_csi(std::cerr);
         return 0;
     }
 
@@ -170,7 +180,11 @@ int main(int argc, char *argv[]) {
         std::string arg = argv[i];
 
         if (arg == "-h" || arg == "--help") {
-            return print_doc_file("help.txt", argv[0]) ? 0 : 1;
+            bool ok = print_doc_file("help.txt", argv[0]);
+            if (ok) {
+                print_active_csi(std::cout);
+            }
+            return ok ? 0 : 1;
         } else if (arg == "--help-filters") {
             return print_doc_file("filters.txt", argv[0]) ? 0 : 1;
         } else if (arg == "--completion") {

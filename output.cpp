@@ -14,172 +14,178 @@
 #include <sstream>
 
 namespace {
-
-/* Escape double quotes per RFC 4180 by doubling them. */
-std::string csv_escape(const std::string &s) {
-    std::string out;
-    out.reserve(s.size() + 4);
-    for (size_t i = 0; i < s.size(); ++i) {
-        if (s[i] == '"') {
-            out += "\"\"";
-        } else {
-            out += s[i];
-        }
-    }
-    return out;
-}
-
-std::string json_escape(const std::string &s) {
-    std::string out;
-    out.reserve(s.size() + 8);
-    for (size_t i = 0; i < s.size(); ++i) {
-        unsigned char c = static_cast<unsigned char>(s[i]);
-        if (c == '"') {
-            out += "\\\"";
-        } else if (c == '\\') {
-            out += "\\\\";
-        } else if (c == '\n') {
-            out += "\\n";
-        } else if (c == '\r') {
-            out += "\\r";
-        } else if (c == '\t') {
-            out += "\\t";
-        } else if (c < 32) {
-            std::ostringstream oss;
-            oss << "\\u" << std::hex << std::setw(4) << std::setfill('0')
-                << static_cast<int>(c);
-            out += oss.str();
-        } else {
-            out += static_cast<char>(c);
-        }
-    }
-    return out;
-}
-
-std::string join_items(const std::vector<std::string> &items,
-                       const std::string &sep,
-                       size_t max_items = 0) {
-    std::string out;
-    size_t limit = (max_items > 0 && max_items < items.size()) ? max_items : items.size();
-    for (size_t i = 0; i < limit; ++i) {
-        if (i > 0) out += sep;
-        out += items[i];
-    }
-    if (max_items > 0 && items.size() > max_items) {
-        out += " ...";
-    }
-    return out;
-}
-
-std::string first_val(const CsiEntry &entry, const std::string &key) {
-    const std::vector<std::string> *v = entry.find_subentry(key);
-    if (v && !v->empty()) {
-        return (*v)[0];
-    }
-    return std::string();
-}
-
-void append_kv(std::string &dest, const std::string &label, const std::string &val) {
-    if (val.empty()) return;
-    if (!dest.empty()) dest += ", ";
-    dest += label;
-    dest += "=";
-    dest += val;
-}
-
-/* Build a compact summary string for table/CSV DETAILS column. */
-std::string build_human_details(const CsiEntry &entry) {
-    std::string out;
-
-    append_kv(out, "TYPE", first_val(entry, "SMODTYPE"));
-    append_kv(out, "STATUS", first_val(entry, "STATUS"));
-
-    /* Target/DLIB SYSMODs often report APPLY/ACCEPT/RESTORE/ERROR flags instead of STATUS. */
-    if (first_val(entry, "STATUS").empty()) {
-        std::string flags;
-        if (first_val(entry, "APPLY") == "YES") flags += "APP";
-        if (first_val(entry, "ACCEPT") == "YES") {
-            if (!flags.empty()) flags += ",";
-            flags += "ACC";
-        }
-        if (first_val(entry, "RESTORE") == "YES") {
-            if (!flags.empty()) flags += ",";
-            flags += "RES";
-        }
-        if (first_val(entry, "ERROR") == "YES") {
-            if (!flags.empty()) flags += ",";
-            flags += "ERR";
-        }
-        append_kv(out, "STATUS", flags);
-    }
-
-    std::string idate = first_val(entry, "INSTALLDATE");
-    if (!idate.empty()) {
-        append_kv(out, "DATE", idate);
-    } else {
-        append_kv(out, "RECDATE", first_val(entry, "RECDATE"));
-    }
-
-    const std::vector<std::string> *sids = entry.find_subentry("SOURCEID");
-    if (sids && !sids->empty()) {
-        append_kv(out, "SOURCEID", join_items(*sids, " ", 3));
-    }
-
-    /* Common fields for elements, DDDEFs, and HOLDDATA entries. */
-    append_kv(out, "RMID", first_val(entry, "RMID"));
-    append_kv(out, "DISTLIB", first_val(entry, "DISTLIB"));
-    append_kv(out, "SYSLIB", first_val(entry, "SYSLIB"));
-    append_kv(out, "DATASET", first_val(entry, "DATASET"));
-    append_kv(out, "PATH", first_val(entry, "PATH"));
-    append_kv(out, "VOLUME", first_val(entry, "VOLUME"));
-    append_kv(out, "HOLDTYPE", first_val(entry, "HOLDTYPE"));
-    append_kv(out, "REASON", first_val(entry, "REASON"));
-    append_kv(out, "DESCRIPTION", first_val(entry, "DESCRIPTION"));
-
-    /* Fallback for less common entry types so DETAILS is never blank when data exists. */
-    if (out.empty()) {
-        for (size_t i = 0; i < entry.subentries.size(); ++i) {
-            const std::string &k = entry.subentries[i].first;
-            const std::vector<std::string> &v = entry.subentries[i].second;
-            if (k != "FMID" && !v.empty()) {
-                append_kv(out, k, join_items(v, " ", 3));
-                if (out.size() > 60) break;
+    /* Escape double quotes per RFC 4180 by doubling them. */
+    std::string csv_escape(const std::string &s) {
+        std::string out;
+        out.reserve(s.size() + 4);
+        for (size_t i = 0; i < s.size(); ++i) {
+            if (s[i] == '"') {
+                out += "\"\"";
+            } else {
+                out += s[i];
             }
         }
+        return out;
     }
 
-    return out;
-}
-
-void print_subentry_list_json(const std::vector<SubentryPair> &subs,
-                              const std::string &indent) {
-    for (size_t i = 0; i < subs.size(); ++i) {
-        std::printf("%s\"%s\": ", indent.c_str(), json_escape(subs[i].first).c_str());
-        const std::vector<std::string> &vals = subs[i].second;
-        /* Always emit an array so scripts see a uniform type; wrap multi-item lists for readability. */
-        if (vals.empty()) {
-            std::printf("[]");
-        } else if (vals.size() == 1) {
-            std::printf("[\"%s\"]", json_escape(vals[0]).c_str());
-        } else {
-            std::printf("[\n");
-            for (size_t j = 0; j < vals.size(); ++j) {
-                std::printf("%s  \"%s\"%s\n",
-                            indent.c_str(),
-                            json_escape(vals[j]).c_str(),
-                            (j + 1 < vals.size()) ? "," : "");
+    /* escape quotes, backslashes, newlines, tabs and control characters */
+    std::string json_escape(const std::string &s) {
+        std::string out;
+        out.reserve(s.size() + 8);
+        for (size_t i = 0; i < s.size(); ++i) {
+            unsigned char c = static_cast<unsigned char>(s[i]);
+            if (c == '"') {
+                out += "\\\"";
+            } else if (c == '\\') {
+                out += "\\\\";
+            } else if (c == '\n') {
+                out += "\\n";
+            } else if (c == '\r') {
+                out += "\\r";
+            } else if (c == '\t') {
+                out += "\\t";
+            } else if (c < 32) {
+                std::ostringstream oss;
+                oss << "\\u" << std::hex << std::setw(4) << std::setfill('0')
+                    << static_cast<int>(c);
+                out += oss.str();
+            } else {
+                out += static_cast<char>(c);
             }
-            std::printf("%s]", indent.c_str());
         }
-        if (i + 1 < subs.size()) std::printf(",");
-        std::printf("\n");
+        return out;
+    }
+
+    /* joins a vector of strings iwth a separator, optinally truncating after max_items with "..." */
+    std::string join_items(const std::vector<std::string> &items,
+                           const std::string &sep,
+                           size_t max_items = 0) {
+        std::string out;
+        size_t limit = (max_items > 0 && max_items < items.size()) ? max_items : items.size();
+        for (size_t i = 0; i < limit; ++i) {
+            if (i > 0) out += sep;
+            out += items[i];
+        }
+        if (max_items > 0 && items.size() > max_items) {
+            out += " ...";
+        }
+        return out;
+    }
+
+    /* Returns the first string value for a given subentry key on a CSIentry, on empty string if missing */
+    std::string first_val(const CsiEntry &entry, const std::string &key) {
+        const std::vector<std::string> *v = entry.find_subentry(key);
+        if (v && !v->empty()) {
+            return (*v)[0];
+        }
+        return std::string();
+    }
+
+    /* appends a key=value pair (comma-separated) to dest when val is non-empty */
+    void append_kv(std::string &dest, const std::string &label, const std::string &val) {
+        if (val.empty()) return;
+        if (!dest.empty()) dest += ", ";
+        dest += label;
+        dest += "=";
+        dest += val;
+    }
+
+    /* Build a compact summary string for table/CSV DETAILS column. */
+    std::string build_human_details(const CsiEntry &entry) {
+        std::string out;
+
+        append_kv(out, "TYPE", first_val(entry, "SMODTYPE"));
+        append_kv(out, "STATUS", first_val(entry, "STATUS"));
+
+        /* Target/DLIB SYSMODs often report APPLY/ACCEPT/RESTORE/ERROR flags instead of STATUS. */
+        if (first_val(entry, "STATUS").empty()) {
+            std::string flags;
+            if (first_val(entry, "APPLY") == "YES") flags += "APP";
+            if (first_val(entry, "ACCEPT") == "YES") {
+                if (!flags.empty()) flags += ",";
+                flags += "ACC";
+            }
+            if (first_val(entry, "RESTORE") == "YES") {
+                if (!flags.empty()) flags += ",";
+                flags += "RES";
+            }
+            if (first_val(entry, "ERROR") == "YES") {
+                if (!flags.empty()) flags += ",";
+                flags += "ERR";
+            }
+            append_kv(out, "STATUS", flags);
+        }
+
+        std::string idate = first_val(entry, "INSTALLDATE");
+        if (!idate.empty()) {
+            append_kv(out, "DATE", idate);
+        } else {
+            append_kv(out, "RECDATE", first_val(entry, "RECDATE"));
+        }
+
+        const std::vector<std::string> *sids = entry.find_subentry("SOURCEID");
+        if (sids && !sids->empty()) {
+            append_kv(out, "SOURCEID", join_items(*sids, " ", 3));
+        }
+
+        /* Common fields for elements, DDDEFs, and HOLDDATA entries. */
+        append_kv(out, "RMID", first_val(entry, "RMID"));
+        append_kv(out, "DISTLIB", first_val(entry, "DISTLIB"));
+        append_kv(out, "SYSLIB", first_val(entry, "SYSLIB"));
+        append_kv(out, "DATASET", first_val(entry, "DATASET"));
+        append_kv(out, "PATH", first_val(entry, "PATH"));
+        append_kv(out, "VOLUME", first_val(entry, "VOLUME"));
+        append_kv(out, "HOLDTYPE", first_val(entry, "HOLDTYPE"));
+        append_kv(out, "REASON", first_val(entry, "REASON"));
+        append_kv(out, "DESCRIPTION", first_val(entry, "DESCRIPTION"));
+
+        /* Fallback for less common entry types so DETAILS is never blank when data exists. */
+        if (out.empty()) {
+            for (size_t i = 0; i < entry.subentries.size(); ++i) {
+                const std::string &k = entry.subentries[i].first;
+                const std::vector<std::string> &v = entry.subentries[i].second;
+                if (k != "FMID" && !v.empty()) {
+                    append_kv(out, k, join_items(v, " ", 3));
+                    if (out.size() > 60) break;
+                }
+            }
+        }
+
+        return out;
+    }
+
+    /* Prints subentry key-value pairs as JSON arrays, keeping 0-1 item arrays on one line and wrapping larger item arrays */
+    void print_subentry_list_json(const std::vector<SubentryPair> &subs,
+                                  const std::string &indent) {
+        for (size_t i = 0; i < subs.size(); ++i) {
+            std::printf("%s\"%s\": ", indent.c_str(), json_escape(subs[i].first).c_str());
+            const std::vector<std::string> &vals = subs[i].second;
+            /* Always emit an array so scripts see a uniform type; wrap multi-item lists for readability. */
+            if (vals.empty()) {
+                std::printf("[]");
+            } else if (vals.size() == 1) {
+                std::printf("[\"%s\"]", json_escape(vals[0]).c_str());
+            } else {
+                std::printf("[\n");
+                for (size_t j = 0; j < vals.size(); ++j) {
+                    std::printf("%s  \"%s\"%s\n",
+                                indent.c_str(),
+                                json_escape(vals[j]).c_str(),
+                                (j + 1 < vals.size()) ? "," : "");
+                }
+                std::printf("%s]", indent.c_str());
+            }
+            if (i + 1 < subs.size()) std::printf(",");
+            std::printf("\n");
+        }
     }
 }
 
-} // namespace
+/*---------------------------------------------------------*/
+/* ----------------------- Zones ------------------------- */
+/*---------------------------------------------------------*/
 
-/* ---------------- Zones ---------------- */
-
+/* FOrmats and prints calatloged zone records as a pipe-delimted table, CSV or JSON */
 void print_zones(const std::vector<ZoneRecord> &zones, OutputFormat fmt) {
     if (fmt == FORMAT_CSV) {
         std::printf("ZONE,TYPE,CSI_DATASET\n");
@@ -211,8 +217,11 @@ void print_zones(const std::vector<ZoneRecord> &zones, OutputFormat fmt) {
     }
 }
 
-/* ---------------- Entry Types ---------------- */
+/*---------------------------------------------------------*/
+/* -------------------- Entry Types ---------------------- */
+/*---------------------------------------------------------*/
 
+/* Formats and prints a zon'es type count summary */
 void print_types(const std::string &zone,
                  const std::vector<TypeCount> &types,
                  OutputFormat fmt) {
@@ -246,8 +255,11 @@ void print_types(const std::string &zone,
     }
 }
 
-/* ---------------- SOURCEIDs ---------------- */
+/*---------------------------------------------------------*/
+/* --------------------- SOURCEIDs ----------------------- */
+/*---------------------------------------------------------*/
 
+/* Formats and prints a zone's SOURCEID list */
 void print_sourceids(const std::string &zone,
                      const std::vector<std::string> &sourceids,
                      OutputFormat fmt) {
@@ -276,8 +288,11 @@ void print_sourceids(const std::string &zone,
     }
 }
 
-/* ---------------- CSI Entries ---------------- */
+/*---------------------------------------------------------*/
+/* -------------------- CSI Entries ---------------------- */
+/*---------------------------------------------------------*/
 
+/* Formats and prints entry results across all supported layouts */
 void print_entries(const std::vector<CsiEntry> &entries,
                    OutputFormat fmt,
                    const std::string &zone_type) {

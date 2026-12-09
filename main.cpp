@@ -27,133 +27,133 @@
 #endif
 
 namespace {
-
-/* Print a minimal one-line usage hint; full documentation lives in docs/. */
-void print_usage_hint(const char *prog) {
-    std::cerr << "Usage: " << (prog ? prog : "smpeq")
-              << " [OPTIONS]  (run 'smpeq -h' for full documentation)\n";
-}
-
-/* Print the active SMPEQ_CSI environment variable, or (not set) if unset/empty. */
-void print_active_csi(std::ostream &os) {
-    const char *env_csi = std::getenv("SMPEQ_CSI");
-    std::string active_csi = (env_csi && env_csi[0] != '\0')
-                                 ? to_upper(env_csi)
-                                 : "(not set)";
-    os << "CSI (SMPEQ_CSI): " << active_csi << "\n";
-}
-
-/* Search standard locations for an external doc/script file and stream it to stdout.
-   Search order: $SMPEQ_DOC_DIR -> ./docs -> . -> <bindir>/docs -> <bindir>/../share/smpeq -> SMPEQ_DOCDIR. */
-bool print_doc_file(const std::string &filename, const char *argv0) {
-    std::vector<std::string> dirs;
-    if (const char *env_doc = std::getenv("SMPEQ_DOC_DIR")) {
-        if (env_doc[0] != '\0') dirs.push_back(env_doc);
+    
+    /* Print a minimal one-line usage hint; full documentation lives in docs/. */
+    void print_usage_hint(const char *prog) {
+        std::cerr << "Usage: " << (prog ? prog : "smpeq")
+                << " [OPTIONS]  (run 'smpeq -h' for full documentation)\n";
     }
-    dirs.push_back("./docs");
-    dirs.push_back(".");
-
-    if (argv0 != nullptr) {
-        std::string prog(argv0);
-        size_t slash = prog.rfind('/');
-        if (slash != std::string::npos && slash > 0) {
-            std::string bindir = prog.substr(0, slash);
-            dirs.push_back(bindir + "/docs");
-            dirs.push_back(bindir + "/../share/smpeq");
+    
+    /* Print the active SMPEQ_CSI environment variable, or (not set) if unset/empty. */
+    void print_active_csi(std::ostream &os) {
+        const char *env_csi = std::getenv("SMPEQ_CSI");
+        std::string active_csi = (env_csi && env_csi[0] != '\0')
+                                    ? to_upper(env_csi)
+                                    : "(not set)";
+        os << "CSI (SMPEQ_CSI): " << active_csi << "\n";
+    }
+    
+    /* Search standard locations for an external doc/script file and stream it to stdout.
+    Search order: $SMPEQ_DOC_DIR -> ./docs -> . -> <bindir>/docs -> <bindir>/../share/smpeq -> SMPEQ_DOCDIR. */
+    bool print_doc_file(const std::string &filename, const char *argv0) {
+        std::vector<std::string> dirs;
+        if (const char *env_doc = std::getenv("SMPEQ_DOC_DIR")) {
+            if (env_doc[0] != '\0') dirs.push_back(env_doc);
         }
-    }
-    dirs.push_back(SMPEQ_DOCDIR);
-
-    for (size_t i = 0; i < dirs.size(); ++i) {
-        std::string path = dirs[i] + "/" + filename;
-        std::ifstream ifs(path.c_str());
-        if (ifs.is_open()) {
-            std::string line;
-            while (std::getline(ifs, line)) {
-                std::cout << line << "\n";
+        dirs.push_back("./docs");
+        dirs.push_back(".");
+    
+        if (argv0 != nullptr) {
+            std::string prog(argv0);
+            size_t slash = prog.rfind('/');
+            if (slash != std::string::npos && slash > 0) {
+                std::string bindir = prog.substr(0, slash);
+                dirs.push_back(bindir + "/docs");
+                dirs.push_back(bindir + "/../share/smpeq");
             }
-            return true;
+        }
+        dirs.push_back(SMPEQ_DOCDIR);
+    
+        for (size_t i = 0; i < dirs.size(); ++i) {
+            std::string path = dirs[i] + "/" + filename;
+            std::ifstream ifs(path.c_str());
+            if (ifs.is_open()) {
+                std::string line;
+                while (std::getline(ifs, line)) {
+                    std::cout << line << "\n";
+                }
+                return true;
+            }
+        }
+    
+        std::cerr << "Error: Could not open '" << filename
+                << "' (searched $SMPEQ_DOC_DIR, ./docs, ., and " << SMPEQ_DOCDIR << ").\n";
+        return false;
+    }
+    
+    /* Return true if argv[i+1] exists and is a value rather than another flag. */
+    bool has_next_value(int i, int argc, char *argv[]) {
+        return (i + 1 < argc) && (argv[i + 1][0] != '-');
+    }
+    
+    /* Combine GIMAPI filter clauses with logical AND ('&'). */
+    void append_filter(std::string &base, const std::string &clause) {
+        if (clause.empty()) return;
+        if (base.empty()) {
+            base = clause;
+        } else {
+            base += " & " + clause;
         }
     }
-
-    std::cerr << "Error: Could not open '" << filename
-              << "' (searched $SMPEQ_DOC_DIR, ./docs, ., and " << SMPEQ_DOCDIR << ").\n";
-    return false;
-}
-
-/* Return true if argv[i+1] exists and is a value rather than another flag. */
-bool has_next_value(int i, int argc, char *argv[]) {
-    return (i + 1 < argc) && (argv[i + 1][0] != '-');
-}
-
-/* Combine GIMAPI filter clauses with logical AND ('&'). */
-void append_filter(std::string &base, const std::string &clause) {
-    if (clause.empty()) return;
-    if (base.empty()) {
-        base = clause;
-    } else {
-        base += " & " + clause;
-    }
-}
-
-/* Expand -z/--zone into concrete ZoneRecords using GLOBALZONE ZONEINDEX.
-   Handles omitted -z (all zones + GLOBAL), group selectors (:target/:dlib/:global),
-   and explicit zone names. */
-std::vector<ZoneRecord> resolve_zones(GimapiSession &session,
-                                      const std::string &csi,
-                                      const std::string &zone_arg) {
-    std::vector<ZoneRecord> all_zones = session.fetch_zone_index(csi);
-    std::vector<ZoneRecord> scoped;
-
-    if (zone_arg.empty()) {
-        /* GLOBALZONE ZONEINDEX often omits GLOBAL itself; append it if absent. */
-        bool has_global = false;
-        for (size_t i = 0; i < all_zones.size(); ++i) {
-            if (all_zones[i].name == "GLOBAL") has_global = true;
-            scoped.push_back(all_zones[i]);
-        }
-        if (!has_global) {
-            ZoneRecord gz;
-            gz.name = "GLOBAL";
-            gz.type = "GLOBAL";
-            gz.csi  = csi;
-            scoped.push_back(gz);
-        }
-        return scoped;
-    }
-
-    if (zone_arg[0] == ':') {
-        std::string target_type = zone_arg.substr(1);
-        for (size_t i = 0; i < all_zones.size(); ++i) {
-            if (all_zones[i].type == target_type) {
+    
+    /* Expand -z/--zone into concrete ZoneRecords using GLOBALZONE ZONEINDEX.
+    Handles omitted -z (all zones + GLOBAL), group selectors (:target/:dlib/:global),
+    and explicit zone names. */
+    std::vector<ZoneRecord> resolve_zones(GimapiSession &session,
+                                        const std::string &csi,
+                                        const std::string &zone_arg) {
+        std::vector<ZoneRecord> all_zones = session.fetch_zone_index(csi);
+        std::vector<ZoneRecord> scoped;
+                                        
+        if (zone_arg.empty()) {
+            /* GLOBALZONE ZONEINDEX often omits GLOBAL itself; append it if absent. */
+            bool has_global = false;
+            for (size_t i = 0; i < all_zones.size(); ++i) {
+                if (all_zones[i].name == "GLOBAL") has_global = true;
                 scoped.push_back(all_zones[i]);
             }
+            if (!has_global) {
+                ZoneRecord gz;
+                gz.name = "GLOBAL";
+                gz.type = "GLOBAL";
+                gz.csi  = csi;
+                scoped.push_back(gz);
+            }
+            return scoped;
         }
-        if (target_type == "GLOBAL" && scoped.empty()) {
-            ZoneRecord gz;
-            gz.name = "GLOBAL";
-            gz.type = "GLOBAL";
-            gz.csi  = csi;
-            scoped.push_back(gz);
+    
+        if (zone_arg[0] == ':') {
+            std::string target_type = zone_arg.substr(1);
+            for (size_t i = 0; i < all_zones.size(); ++i) {
+                if (all_zones[i].type == target_type) {
+                    scoped.push_back(all_zones[i]);
+                }
+            }
+            if (target_type == "GLOBAL" && scoped.empty()) {
+                ZoneRecord gz;
+                gz.name = "GLOBAL";
+                gz.type = "GLOBAL";
+                gz.csi  = csi;
+                scoped.push_back(gz);
+            }
+            return scoped;
         }
+    
+        ZoneRecord single;
+        single.name = zone_arg;
+        single.type = (zone_arg == "GLOBAL") ? "GLOBAL" : "";
+        single.csi  = csi;
+        for (size_t i = 0; i < all_zones.size(); ++i) {
+            if (all_zones[i].name == zone_arg) {
+                single.type = all_zones[i].type;
+                break;
+            }
+        }
+        scoped.push_back(single);
         return scoped;
     }
-
-    ZoneRecord single;
-    single.name = zone_arg;
-    single.type = (zone_arg == "GLOBAL") ? "GLOBAL" : "";
-    single.csi  = csi;
-    for (size_t i = 0; i < all_zones.size(); ++i) {
-        if (all_zones[i].name == zone_arg) {
-            single.type = all_zones[i].type;
-            break;
-        }
-    }
-    scoped.push_back(single);
-    return scoped;
+    
 }
-
-} // namespace
 
 int main(int argc, char *argv[]) {
     if (argc == 1) {

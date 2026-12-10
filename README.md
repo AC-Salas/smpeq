@@ -4,6 +4,8 @@
 
 ---
 
+## Demo
+
 ![Demo](https://github.com/AC-Salas/smpeq/issues/1#issue-6928458027)
 
 ---

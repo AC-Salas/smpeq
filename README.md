@@ -3,7 +3,9 @@
 `smpeq` is a CLI utility (written in C++) for querying SMP/E information using the IBM-provided `GIMAPI` service routine. It allows you to look up zones, PTFs, HOLDDATA, etc. from your shell without having to open an ISPF panel or submitting batch jobs.
 
 ---
-![Demo](https://github.com/user-attachments/assets/cceb4c15-00de-4597-a5e0-8d32d110b52f)
+
+![Demo](https://private-user-images.githubusercontent.com/18665417/737549094-cceb4c15-00de-4597-a5e0-8d32d110b52f.mp4?jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmF3LmdpdGh1YnVzZXJjb250ZW50LmNvbSIsImtleSI6ImtleTUiLCJleHAiOjE3OTY5MzEwNTQsIm5iZiI6MTc5NjkzMDc1NCwicGF0aCI6Ii8xODY2NTQxNy83Mzc1NDkwOTQtY2NlYjRjMTUtMDBkZS00NTk3LWE1ZTAtOGQzMmQxMTBiNTJmLm1wND9YLUFtei1BbGdvcml0aG09QVdTNC1ITUFDLVNIQTI1NiZYLUFtei1DcmVkZW50aWFsPUFLSUFWQ09EWUxTQTUzUFFLNFpBJTJGMjAyNjEyMTAlMkZ1cy1lYXN0LTElMkZzMyUyRmF3czRfcmVxdWVzdCZYLUFtei1EYXRlPTIwMjYxMjEwVDE5MjU1NFomWC1BbXotRXhwaXJlcz0zMDAmWC1BbXotU2lnbmF0dXJlPTgyZWI5OWNhOTczNzg2OTcxOGJmZmY0ZTlkM2ViNTU5NzkyMTBmOTVjZGYwM2YzOTRmYWZlMjBlY2IyNzAyYjYmWC1BbXotU2lnbmVkSGVhZGVycz1ob3N0JnJlc3BvbnNlLWNvbnRlbnQtdHlwZT12aWRlbyUyRm1wNCJ9.gNbHAihHon6F7upGjyn1T5oIcuWRJXcGuSBkx4EQtVc)
+
 ---
 
 ## Install

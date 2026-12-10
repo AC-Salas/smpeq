@@ -3,6 +3,8 @@
 `smpeq` is a CLI utility (written in C++) for querying SMP/E information using the IBM-provided `GIMAPI` service routine. It allows you to look up zones, PTFs, HOLDDATA, etc. from your shell without having to open an ISPF panel or submitting batch jobs.
 
 ---
+![Demo](https://github.com/user-attachments/assets/cceb4c15-00de-4597-a5e0-8d32d110b52f)
+---
 
 ## Install
 

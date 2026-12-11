@@ -180,3 +180,7 @@ If an entry name contains `$`, wrap it in single quotes so your shell doesn't tr
 ```sh
 smpeq -z GLOBAL -t SYSMOD -e 'a$bc001'
 ```
+
+## Acknowledgments
+
+Big thanks to [IBM Z Xplore](https://www.ibm.com/z/resources/zxplore) for providing a z/OS environment (by arrangement) for testing and verification!

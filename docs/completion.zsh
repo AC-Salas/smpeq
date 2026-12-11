@@ -40,10 +40,8 @@ if (( $+functions[compdef] )); then
                 compadd -a items
                 return ;;
             -e|--entry)
-                if [[ -n "$type_val" ]]; then
-                    local zflag=""
-                    [[ -n "$zone_val" ]] && zflag="-z $zone_val"
-                    items=(${(f)"$("$cmd" ${=csi_flag} ${=zflag} -t "$type_val" --csv 2>/dev/null | awk -F, 'NR>1 {gsub(/"/,"", $3); if($3 != "") print $3}')"})
+                if [[ -n "$type_val" && -n "$zone_val" && "$zone_val" != :* ]]; then
+                    items=(${(f)"$("$cmd" ${=csi_flag} -z "$zone_val" -t "$type_val" --_list-entries 2>/dev/null)"})
                     compadd -a items
                 fi
                 return ;;
@@ -118,10 +116,8 @@ else
                 reply+=(:ptf :usermod :apar :function)
                 return ;;
             -e|--entry)
-                if [[ -n "$type_val" ]]; then
-                    local zflag=""
-                    [[ -n "$zone_val" ]] && zflag="-z $zone_val"
-                    reply=(${(f)"$("$cmd" ${=csi_flag} ${=zflag} -t "$type_val" --csv 2>/dev/null | awk -F, 'NR>1 {gsub(/"/,"", $3); if($3 != "") print $3}')"})
+                if [[ -n "$type_val" && -n "$zone_val" && "$zone_val" != :* ]]; then
+                    reply=(${(f)"$("$cmd" ${=csi_flag} -z "$zone_val" -t "$type_val" --_list-entries 2>/dev/null)"})
                 else
                     reply=()
                 fi

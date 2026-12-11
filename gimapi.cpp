@@ -171,7 +171,8 @@ namespace {
      */
     class ProgressSpinner {
     public:
-        explicit ProgressSpinner(bool enabled) : pipe_wr_(-1), pid_(-1) {
+        ProgressSpinner(bool enabled, const std::string &label = std::string())
+            : pipe_wr_(-1), pid_(-1) {
             if (!enabled || isatty(fileno(stderr)) == 0) return;
 
             int fds[2];
@@ -188,7 +189,11 @@ namespace {
                 static const char kFrames[] = "|/-\\";
                 size_t idx = 0;
                 for (;;) {
-                    std::fprintf(stderr, "\r%c ", kFrames[idx % 4]);
+                    if (label.empty()) {
+                        std::fprintf(stderr, "\r%c ", kFrames[idx % 4]);
+                    } else {
+                        std::fprintf(stderr, "\r%c %s", kFrames[idx % 4], label.c_str());
+                    }
                     std::fflush(stderr);
                     ++idx;
 
@@ -204,7 +209,9 @@ namespace {
                     }
                 }
                 close(fds[0]);
-                std::fprintf(stderr, "\r  \r");
+                size_t clear_len = 2 + label.size();
+                std::string spaces(clear_len, ' ');
+                std::fprintf(stderr, "\r%s\r", spaces.c_str());
                 std::fflush(stderr);
                 _exit(0);
             }
@@ -423,7 +430,8 @@ int GimapiSession::query_zone(const std::string &csi,
                               const std::string &filter,
                               std::vector<CsiEntry> &out,
                               bool show_progress,
-                              bool include_subentries) {
+                              bool include_subentries,
+                              const std::string &progress_label) {
     if (!impl_) return 16;
 
     bool is_wildcard = (ent.empty() || ent == "*");
@@ -458,7 +466,7 @@ int GimapiSession::query_zone(const std::string &csi,
     long rc = 0, cc = 0;
 
     {
-        ProgressSpinner spinner(show_progress);
+        ProgressSpinner spinner(show_progress, progress_label);
         impl_->fn(kCmdQuery, &pqp, reinterpret_cast<void **>(&qreslt), kLang, &rc, &cc, &msgbuff);
 
         /* Fall back to blank entrytype if wildcard '*' is rejected (unless no-match RC=4 CC=32000). */
@@ -513,7 +521,8 @@ int GimapiSession::query_zone(const std::string &csi,
 /* Queries all entry ttypes in a zone, filters out zone-definition control entries for trarge/DLIB zones. Returns sorted type count totals */
 std::vector<TypeCount> GimapiSession::list_types(const std::string &csi,
                                                  const std::string &zone,
-                                                 bool show_progress) {
+                                                 bool show_progress,
+                                                 const std::string &progress_label) {
     std::vector<TypeCount> types;
     if (!impl_) return types;
 
@@ -540,7 +549,7 @@ std::vector<TypeCount> GimapiSession::list_types(const std::string &csi,
     long rc = 0, cc = 0;
 
     {
-        ProgressSpinner spinner(show_progress);
+        ProgressSpinner spinner(show_progress, progress_label);
         impl_->fn(kCmdQuery, &pqp, reinterpret_cast<void **>(&qreslt), kLang, &rc, &cc, &msgbuff);
     }
 
@@ -580,7 +589,8 @@ std::vector<TypeCount> GimapiSession::list_types(const std::string &csi,
 /* Queries SYSMOD SOURCEID subentries in a zone, returns sorted list with no duplicates */
 std::vector<std::string> GimapiSession::list_sourceids(const std::string &csi,
                                                        const std::string &zone,
-                                                       bool show_progress) {
+                                                       bool show_progress,
+                                                       const std::string &progress_label) {
     std::vector<std::string> result;
     if (!impl_) return result;
 
@@ -606,7 +616,7 @@ std::vector<std::string> GimapiSession::list_sourceids(const std::string &csi,
     long rc = 0, cc = 0;
 
     {
-        ProgressSpinner spinner(show_progress);
+        ProgressSpinner spinner(show_progress, progress_label);
         impl_->fn(kCmdQuery, &pqp, reinterpret_cast<void **>(&qreslt), kLang, &rc, &cc, &msgbuff);
     }
 

@@ -46,7 +46,7 @@ struct VerBlock {
 struct CsiEntry {
     std::string zone;                     /* Zone name where this entry resides */
     std::string etype;                    /* Entry type (e.g., "SYSMOD", "DDDEF") */
-    std::string name;                     /* Entry name (e.g., "UO06684") */
+    std::string name;                     /* Entry name (e.g., "UJ00001") */
     std::vector<SubentryPair> subentries; /* Top-level subentries (key -> values) */
     std::vector<VerBlock> ver_blocks;     /* Nested VER(...) subentry blocks */
 
@@ -100,17 +100,20 @@ public:
                    const std::string &filter,
                    std::vector<CsiEntry> &out,
                    bool show_progress = false,
-                   bool include_subentries = true);
+                   bool include_subentries = true,
+                   const std::string &progress_label = "");
 
     /* Discover all entry types and entry counts present in zone */
     std::vector<TypeCount> list_types(const std::string &csi,
                                       const std::string &zone,
-                                      bool show_progress = false);
+                                      bool show_progress = false,
+                                      const std::string &progress_label = "");
 
     /* Discover all distinct, alphabetically sorted SOURCEIDs in zone */
     std::vector<std::string> list_sourceids(const std::string &csi,
                                             const std::string &zone,
-                                            bool show_progress = false);
+                                            bool show_progress = false,
+                                            const std::string &progress_label = "");
 
 private:
     GimapiSession(const GimapiSession &);

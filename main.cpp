@@ -15,6 +15,7 @@
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -213,6 +214,17 @@ std::vector<ZoneRecord> resolve_zones(GimapiSession &session,
     return scoped;
 }
 
+/* Format live zone progress label for the stderr spinner. */
+std::string format_zone_progress(const std::string &zone_name, size_t index, size_t total) {
+    std::ostringstream oss;
+    oss << "Querying " << zone_name;
+    if (total > 1) {
+        oss << " (" << (index + 1) << "/" << total << ")";
+    }
+    oss << "...";
+    return oss.str();
+}
+
 } // namespace
 
 int main(int argc, char *argv[]) {
@@ -229,10 +241,11 @@ int main(int argc, char *argv[]) {
     std::vector<std::string> sourceid_args;
     std::string raw_filter;
 
-    bool list_zones_mode     = false;
-    bool list_types_mode     = false;
-    bool list_sourceids_mode = false;
-    bool internal_list_zones = false;
+    bool list_zones_mode       = false;
+    bool list_types_mode       = false;
+    bool list_sourceids_mode   = false;
+    bool internal_list_zones   = false;
+    bool internal_list_entries = false;
     OutputFormat fmt = FORMAT_PIPE;
 
     for (int i = 1; i < argc; ++i) {
@@ -261,6 +274,9 @@ int main(int argc, char *argv[]) {
         } else if (arg == "--_list-zones") {
             /* Internal helper flag used by Zsh tab completion. */
             internal_list_zones = true;
+        } else if (arg == "--_list-entries") {
+            /* Internal helper flag used by Zsh tab completion. */
+            internal_list_entries = true;
         } else if (arg == "-c" || arg == "--csi") {
             if (!has_next_value(i, argc, argv)) {
                 std::cerr << "Error: " << arg << " requires a CSI dataset name.\n";
@@ -332,6 +348,13 @@ int main(int argc, char *argv[]) {
         return 0;
     }
 
+    /* If -c <dsn> was given with no query/discovery flags, list cataloged zones. */
+    if (!list_zones_mode && !list_types_mode && !list_sourceids_mode &&
+        !internal_list_entries && zone_args.empty() && type_args.empty() &&
+        entry_args.empty() && sourceid_args.empty() && raw_filter.empty()) {
+        list_zones_mode = true;
+    }
+
     if (list_zones_mode) {
         std::vector<ZoneRecord> zones = session.fetch_zone_index(csi);
         print_zones(zones, fmt);
@@ -347,7 +370,7 @@ int main(int argc, char *argv[]) {
     /* If -z <zone(s)> was given with no query flags (-t/-e/-s/-f), list entry types. */
     if (!zone_args.empty() && type_args.empty() && entry_args.empty() &&
         sourceid_args.empty() && raw_filter.empty() &&
-        !list_sourceids_mode) {
+        !list_sourceids_mode && !internal_list_entries) {
         list_types_mode = true;
     }
 
@@ -355,13 +378,15 @@ int main(int argc, char *argv[]) {
         std::vector<ZoneSourceId> all_sids;
         if (zone_args.empty()) {
             /* Default to GLOBAL when listing SOURCEIDs without an explicit zone. */
-            std::vector<std::string> sids = session.list_sourceids(csi, "GLOBAL", true);
+            std::string label = format_zone_progress("GLOBAL", 0, 1);
+            std::vector<std::string> sids = session.list_sourceids(csi, "GLOBAL", true, label);
             for (size_t j = 0; j < sids.size(); ++j) {
                 all_sids.push_back(ZoneSourceId("GLOBAL", sids[j]));
             }
         } else {
             for (size_t i = 0; i < scoped_zones.size(); ++i) {
-                std::vector<std::string> sids = session.list_sourceids(csi, scoped_zones[i].name, true);
+                std::string label = format_zone_progress(scoped_zones[i].name, i, scoped_zones.size());
+                std::vector<std::string> sids = session.list_sourceids(csi, scoped_zones[i].name, true, label);
                 for (size_t j = 0; j < sids.size(); ++j) {
                     all_sids.push_back(ZoneSourceId(scoped_zones[i].name, sids[j]));
                 }
@@ -388,27 +413,53 @@ int main(int argc, char *argv[]) {
         append_filter(common_filter, translated);
     }
 
+    if (internal_list_entries) {
+        if (type_args.empty()) {
+            type_args.push_back("*");
+        }
+        for (size_t z = 0; z < scoped_zones.size(); ++z) {
+            for (size_t t = 0; t < type_args.size(); ++t) {
+                std::string ent = type_args[t];
+                std::string query_filter;
+                if (!ent.empty() && ent[0] == ':') {
+                    std::string smodtype = ent.substr(1);
+                    ent = "SYSMOD";
+                    append_filter(query_filter, "SMODTYPE='" + smodtype + "'");
+                }
+                append_filter(query_filter, common_filter);
+
+                std::vector<CsiEntry> entries;
+                session.query_zone(csi, scoped_zones[z].name, ent, "",
+                                   query_filter, entries, false, false);
+                for (size_t i = 0; i < entries.size(); ++i) {
+                    if (!entries[i].name.empty()) {
+                        std::cout << entries[i].name << "\n";
+                    }
+                }
+            }
+        }
+        return 0;
+    }
+
     if (list_types_mode) {
         std::vector<ZoneTypeCount> all_types;
-        if (common_filter.empty()) {
-            for (size_t i = 0; i < scoped_zones.size(); ++i) {
-                std::vector<TypeCount> types = session.list_types(csi, scoped_zones[i].name, true);
+        for (size_t i = 0; i < scoped_zones.size(); ++i) {
+            std::string label = format_zone_progress(scoped_zones[i].name, i, scoped_zones.size());
+            if (common_filter.empty()) {
+                std::vector<TypeCount> types = session.list_types(csi, scoped_zones[i].name, true, label);
                 for (size_t j = 0; j < types.size(); ++j) {
                     all_types.push_back(ZoneTypeCount(scoped_zones[i].name,
                                                       types[j].type,
                                                       types[j].count));
                 }
-            }
-        } else {
-            /* Scope type counts to entries matching -e, -s, or -f (skip subentries for speed). */
-            std::string ent = sourceid_args.empty() ? "*" : "SYSMOD";
-            for (size_t i = 0; i < scoped_zones.size(); ++i) {
+            } else {
+                std::string ent = sourceid_args.empty() ? "*" : "SYSMOD";
                 std::vector<CsiEntry> matched;
                 session.query_zone(csi, scoped_zones[i].name, ent, "",
-                                   common_filter, matched, true, false);
+                                   common_filter, matched, true, false, label);
                 std::map<std::string, int> counts;
-                for (size_t m = 0; m < matched.size(); ++m) {
-                    ++counts[matched[m].etype];
+                for (size_t j = 0; j < matched.size(); ++j) {
+                    ++counts[matched[j].etype];
                 }
                 for (std::map<std::string, int>::const_iterator it = counts.begin();
                      it != counts.end(); ++it) {
@@ -422,13 +473,14 @@ int main(int argc, char *argv[]) {
         return 0;
     }
 
-    /* Omit -t to search all entry types (*), unless -s implies SYSMOD. */
+    /* Search all entry types when -t is omitted (or SYSMOD when -s is specified). */
     if (type_args.empty()) {
         type_args.push_back(sourceid_args.empty() ? "*" : "SYSMOD");
     }
 
     std::vector<CsiEntry> results;
     for (size_t z = 0; z < scoped_zones.size(); ++z) {
+        std::string label = format_zone_progress(scoped_zones[z].name, z, scoped_zones.size());
         for (size_t t = 0; t < type_args.size(); ++t) {
             std::string ent = type_args[t];
             std::string query_filter;
@@ -442,7 +494,7 @@ int main(int argc, char *argv[]) {
             append_filter(query_filter, common_filter);
 
             session.query_zone(csi, scoped_zones[z].name, ent, "",
-                               query_filter, results, true, true);
+                               query_filter, results, true, true, label);
         }
     }
 
@@ -453,9 +505,10 @@ int main(int argc, char *argv[]) {
         return 0;
     }
 
-    /* Show detail card when a specific -e lookup matches a single entry; otherwise summary table. */
+    /* Show detail card for single-zone, single-match queries; otherwise summary table. */
     OutputFormat effective_fmt = fmt;
-    if (fmt == FORMAT_PIPE && !entry_args.empty() && results.size() == 1) {
+    if (fmt == FORMAT_PIPE && entry_args.size() == 1 &&
+        scoped_zones.size() == 1 && results.size() == 1) {
         effective_fmt = FORMAT_DETAIL;
     }
 
